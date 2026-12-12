@@ -201,3 +201,17 @@ CREATE INDEX idx_subjects_year_semester ON subjects(year, semester);
 CREATE INDEX idx_attendance_sessions_subject ON attendance_sessions(subject_id);
 CREATE INDEX idx_attendance_records_student ON attendance_records(student_id);
 CREATE INDEX idx_test_marks_student_subject ON test_marks(student_id, subject_id);
+
+-- Full app objects (batches, lab blocks, combined lectures, holidays, ...) and
+-- workspace lists (leave, substitutions, requests). The API also adds these automatically.
+ALTER TABLE college_config ADD COLUMN IF NOT EXISTS extra JSONB;
+ALTER TABLE faculty ADD COLUMN IF NOT EXISTS extra JSONB;
+ALTER TABLE classrooms ADD COLUMN IF NOT EXISTS extra JSONB;
+ALTER TABLE subjects ADD COLUMN IF NOT EXISTS extra JSONB;
+ALTER TABLE divisions ADD COLUMN IF NOT EXISTS extra JSONB;
+ALTER TABLE timetable_entries ADD COLUMN IF NOT EXISTS extra JSONB;
+CREATE TABLE IF NOT EXISTS workspace_extras (
+  key TEXT PRIMARY KEY,
+  data JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

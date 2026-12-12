@@ -1,5 +1,5 @@
 import axios, { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
-import { Classroom, CollegeConfig, Faculty, Notification, Semester, Subject, TimeSlot, TimetableEntry } from '@/types';
+import { Classroom, CollegeConfig, Faculty, LeaveEntry, Notification, Request, Semester, Subject, Substitution, TimeSlot, TimetableEntry } from '@/types';
 
 const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim();
 const defaultApiOrigin = import.meta.env.DEV ? 'http://localhost:3000' : window.location.origin;
@@ -318,6 +318,9 @@ export const syncAPI = {
             timetableEntries: TimetableEntry[];
             notifications: Notification[];
             collegeConfig: CollegeConfig | null;
+            leaveEntries?: LeaveEntry[];
+            substitutions?: Substitution[];
+            requests?: Request[];
         }>>('/sync', { timeout: SYNC_TIMEOUT_MS }));
         return response.data;
     },
@@ -331,6 +334,9 @@ export const syncAPI = {
         timetableEntries: TimetableEntry[];
         notifications: Notification[];
         collegeConfig: CollegeConfig;
+        leaveEntries?: LeaveEntry[];
+        substitutions?: Substitution[];
+        requests?: Request[];
     }) => {
         const response = await retrySharedRequest(() => api.post<unknown, ApiEnvelope<null>>('/sync', state, { timeout: SYNC_TIMEOUT_MS }));
         return response.data;

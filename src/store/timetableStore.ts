@@ -107,6 +107,9 @@ interface TimetableState {
     timeSlots?: TimeSlot[];
     timetableEntries?: TimetableEntry[];
     notifications?: Notification[];
+    leaveEntries?: LeaveEntry[];
+    substitutions?: Substitution[];
+    requests?: Request[];
   }) => void;
 
   // Actions — Requests
@@ -338,6 +341,9 @@ export const useTimetableStore = create<TimetableState>()(
         ...(Array.isArray(data.timeSlots) ? { timeSlots: data.timeSlots } : {}),
         ...(Array.isArray(data.timetableEntries) ? { timetableEntries: data.timetableEntries } : {}),
         ...(Array.isArray(data.notifications) ? { notifications: data.notifications } : {}),
+        ...(Array.isArray(data.leaveEntries) ? { leaveEntries: data.leaveEntries } : {}),
+        ...(Array.isArray(data.substitutions) ? { substitutions: data.substitutions } : {}),
+        ...(Array.isArray(data.requests) ? { requests: data.requests } : {}),
         generationResult: null,
         conflicts: [],
       })),

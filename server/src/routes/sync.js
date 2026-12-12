@@ -49,6 +49,28 @@ const ensureNotificationsTable = (client) => client.query(`
     )
 `);
 
+// Newer app fields (batches, lab blocks, combined lectures, holidays, ...) are kept in an `extra`
+// JSONB column per row, so the backend never drops data the frontend adds. Leave entries,
+// substitutions and requests live in `workspace_extras`. Safe to run on every request.
+const EXTRA_TABLES = ['college_config', 'faculty', 'classrooms', 'subjects', 'divisions', 'timetable_entries'];
+const ensureExtras = async (client) => {
+    for (const table of EXTRA_TABLES) {
+        await client.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS extra JSONB`);
+    }
+    await client.query(`
+        CREATE TABLE IF NOT EXISTS workspace_extras (
+            key TEXT PRIMARY KEY,
+            data JSONB NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    `);
+};
+const json = (value) => JSON.stringify(value ?? null);
+/** Row → object: start from the stored full object, then the real columns win. */
+const withExtra = (rows) => toCamel(rows).map(({ extra, ...row }) => ({ ...(extra && typeof extra === 'object' ? extra : {}), ...dropNulls(row) }));
+const dropNulls = (row) => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null && v !== undefined));
+const EXTRA_KEYS = ['leaveEntries', 'substitutions', 'requests'];
+
 const uniqueValue = (value, used, fallback, maxLength = 255) => {
     const base = cleanText(value, fallback).slice(0, maxLength);
     let candidate = base || fallback;
@@ -174,6 +196,7 @@ const syncErrorMessage = (error) => {
 router.get('/', requireSyncUser, async (req, res) => {
     try {
         await ensureNotificationsTable(pool);
+        await ensureExtras(pool);
         const [
             facultyRes,
             subjectsRes,
@@ -195,8 +218,10 @@ router.get('/', requireSyncUser, async (req, res) => {
             pool.query('SELECT * FROM college_config LIMIT 1'),
             pool.query('SELECT * FROM notifications ORDER BY created_at DESC'),
         ]);
+        const extrasRes = await pool.query('SELECT key, data FROM workspace_extras');
+        const extras = Object.fromEntries(extrasRes.rows.map((row) => [row.key, row.data]));
 
-        const divisions = toCamel(divisionsRes.rows);
+        const divisions = withExtra(divisionsRes.rows);
         const semesters = toCamel(semestersRes.rows).map(semester => ({
             ...semester,
             divisions: divisions.filter(division => division.semesterId === semester.id),
@@ -205,14 +230,17 @@ router.get('/', requireSyncUser, async (req, res) => {
         res.json({
             success: true,
             data: {
-                faculty: toCamel(facultyRes.rows),
-                subjects: toCamel(subjectsRes.rows),
-                classrooms: toCamel(classroomsRes.rows),
+                faculty: withExtra(facultyRes.rows),
+                subjects: withExtra(subjectsRes.rows),
+                classrooms: withExtra(classroomsRes.rows),
                 semesters,
                 timeSlots: toCamel(timeSlotsRes.rows),
-                timetableEntries: toCamel(timetableEntriesRes.rows),
+                timetableEntries: withExtra(timetableEntriesRes.rows),
                 notifications: toCamel(notificationsRes.rows),
-                collegeConfig: toCamel(collegeConfigRes.rows)[0] || null,
+                collegeConfig: withExtra(collegeConfigRes.rows)[0] || null,
+                leaveEntries: Array.isArray(extras.leaveEntries) ? extras.leaveEntries : [],
+                substitutions: Array.isArray(extras.substitutions) ? extras.substitutions : [],
+                requests: Array.isArray(extras.requests) ? extras.requests : [],
             },
         });
     } catch (error) {
@@ -237,6 +265,7 @@ router.post('/', requireSyncUser, async (req, res) => {
             notifications: rawNotifications = [],
             collegeConfig = null,
         } = req.body || {};
+        const body = req.body || {};
         const {
             faculty,
             subjects,
@@ -256,6 +285,7 @@ router.post('/', requireSyncUser, async (req, res) => {
         });
 
         await ensureNotificationsTable(client);
+        await ensureExtras(client);
         await client.query('BEGIN');
         await client.query('TRUNCATE TABLE timetable_entries, time_slots, divisions, semesters, classrooms, subjects, faculty, college_config CASCADE');
         await client.query('DELETE FROM notifications');
@@ -266,8 +296,8 @@ router.post('/', requireSyncUser, async (req, res) => {
                  (college_name, working_days, start_time, end_time, lecture_duration,
                   lunch_break_start, lunch_break_end, short_break_duration,
                   max_lectures_per_day, max_lectures_per_faculty, semester_count,
-                  division_count, is_configured)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+                  division_count, is_configured, extra)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
                 [
                     cleanText(collegeConfig.collegeName, 'My College'),
                     asArray(collegeConfig.workingDays),
@@ -282,6 +312,7 @@ router.post('/', requireSyncUser, async (req, res) => {
                     safeNumber(collegeConfig.semesterCount, 0),
                     safeNumber(collegeConfig.divisionCount, 0),
                     Boolean(collegeConfig.isConfigured),
+                    json(collegeConfig),
                 ]
             );
         }
@@ -290,13 +321,14 @@ router.post('/', requireSyncUser, async (req, res) => {
             await client.query(
                 `INSERT INTO faculty
                  (id, name, email, department, designation, subject_ids, preferred_slots,
-                  unavailable_slots, weekly_load, daily_load, status, avatar, phone)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+                  unavailable_slots, weekly_load, daily_load, status, avatar, phone, extra)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
                 [
                     member.id, member.name, member.email, member.department || 'General',
                     member.designation || 'Faculty', member.subjectIds || [], member.preferredSlots || [],
                     member.unavailableSlots || [], member.weeklyLoad || 0, member.dailyLoad || 0,
                     member.status || 'active', member.avatar || null, member.phone || null,
+                    json(member),
                 ]
             );
         }
@@ -304,9 +336,9 @@ router.post('/', requireSyncUser, async (req, res) => {
         for (const room of classrooms) {
             await client.query(
                 `INSERT INTO classrooms
-                 (id, room_number, capacity, room_type, equipment, status, floor, block)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-                [room.id, room.roomNumber, room.capacity, room.roomType, room.equipment || [], room.status || 'available', room.floor || null, room.block || null]
+                 (id, room_number, capacity, room_type, equipment, status, floor, block, extra)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+                [room.id, room.roomNumber, room.capacity, room.roomType, room.equipment || [], room.status || 'available', room.floor || null, room.block || null, json(room)]
             );
         }
 
@@ -314,13 +346,14 @@ router.post('/', requireSyncUser, async (req, res) => {
             await client.query(
                 `INSERT INTO subjects
                  (id, name, code, semester, division, faculty_id, lecture_count_per_week,
-                  lab_required, theory_hours, lab_hours, credits, type, year)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+                  lab_required, theory_hours, lab_hours, credits, type, year, extra)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
                 [
                     subject.id, subject.name, subject.code, subject.semester, subject.division || 'A',
                     subject.facultyId || null, subject.lectureCountPerWeek || 0,
                     Boolean(subject.labRequired), subject.theoryHours || 0, subject.labHours || 0,
                     subject.credits || 0, subject.type || 'theory', subject.year || null,
+                    json(subject),
                 ]
             );
         }
@@ -332,8 +365,8 @@ router.post('/', requireSyncUser, async (req, res) => {
             );
             for (const division of semester.divisions || []) {
                 await client.query(
-                    'INSERT INTO divisions (id, semester_id, name, student_count, subject_ids) VALUES ($1, $2, $3, $4, $5)',
-                    [division.id, semester.id, division.name, division.studentCount || 0, division.subjectIds || []]
+                    'INSERT INTO divisions (id, semester_id, name, student_count, subject_ids, extra) VALUES ($1, $2, $3, $4, $5, $6)',
+                    [division.id, semester.id, division.name, division.studentCount || 0, division.subjectIds || [], json(division)]
                 );
             }
         }
@@ -351,13 +384,14 @@ router.post('/', requireSyncUser, async (req, res) => {
                 `INSERT INTO timetable_entries
                  (id, time_slot_id, subject_id, faculty_id, classroom_id, semester_id,
                   division_id, day, start_time, end_time, week, is_published, is_modified,
-                  replacement_faculty_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+                  replacement_faculty_id, extra)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
                 [
                     entry.id, entry.timeSlotId, entry.subjectId, entry.facultyId, entry.classroomId,
                     entry.semesterId, entry.divisionId, entry.day, entry.startTime, entry.endTime,
                     entry.week || null, Boolean(entry.isPublished), Boolean(entry.isModified),
                     entry.replacementFacultyId || null,
+                    json(entry),
                 ]
             );
         }
@@ -372,6 +406,17 @@ router.post('/', requireSyncUser, async (req, res) => {
                     notification.forRole, notification.forUserId, notification.isRead, notification.createdAt,
                     notification.scheduledFor,
                 ]
+            );
+        }
+
+        // Leave, substitutions and requests: stored as whole lists (only when the client sends them,
+        // so an older app version can never wipe them).
+        for (const key of EXTRA_KEYS) {
+            if (!Array.isArray(body[key])) continue;
+            await client.query(
+                `INSERT INTO workspace_extras (key, data, updated_at) VALUES ($1, $2, NOW())
+                 ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+                [key, json(body[key])]
             );
         }
 

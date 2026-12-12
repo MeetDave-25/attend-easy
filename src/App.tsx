@@ -80,6 +80,10 @@ const App = () => {
         timetableEntries: state.timetableEntries,
         notifications: state.notifications,
         collegeConfig: state.collegeConfig,
+        // Leave, substitutes and requests are shared too, so every device sees absences.
+        leaveEntries: state.leaveEntries,
+        substitutions: state.substitutions,
+        requests: state.requests,
       };
     };
 
@@ -111,7 +115,10 @@ const App = () => {
         state.semesters !== previousState.semesters ||
         state.timeSlots !== previousState.timeSlots ||
         state.timetableEntries !== previousState.timetableEntries ||
-        state.notifications !== previousState.notifications;
+        state.notifications !== previousState.notifications ||
+        state.leaveEntries !== previousState.leaveEntries ||
+        state.substitutions !== previousState.substitutions ||
+        state.requests !== previousState.requests;
       if (!changed) return;
 
       if (!applyingRemoteState) localRevision += 1;
