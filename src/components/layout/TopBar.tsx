@@ -39,7 +39,7 @@ const TopBar = ({ onOpenImport }: TopBarProps) => {
   const unreadCount = notificationsForUser(notifications, currentUser).filter((n) => !n.isRead).length;
   const facultyTab = new URLSearchParams(location.search).get("tab");
   const pageTitle = currentUser?.role === "faculty" && activeTab === "dashboard"
-    ? (facultyTab === "week" ? "My week" : facultyTab === "leave" ? "Leave" : "Today")
+    ? (facultyTab === "week" ? "My week" : facultyTab === "leave" ? "Leave & requests" : facultyTab === "me" ? "Me" : "Today")
     : (tabLabels[activeTab] || activeTab);
 
   return (

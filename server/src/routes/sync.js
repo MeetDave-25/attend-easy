@@ -459,8 +459,11 @@ router.post('/', requireSyncUser, async (req, res) => {
     }
 });
 
-// Teacher: save only my own leave and the notifications I created (e.g. "on leave"), merged into
-// the shared data. Never touches timetable, faculty, subjects or other teachers' leave.
+// Teacher: send only my own changes — new leave applications / requests (always "pending") and
+// withdrawals. The HOD's decisions on the server always win, so an old copy on a phone can never
+// turn an approved/rejected leave back into pending or delete leave the HOD added.
+const LEAVE_TYPES = new Set(['casual', 'sick', 'duty', 'other']);
+const REQUEST_TYPES = new Set(['swap', 'time_change', 'other']);
 router.post('/personal', requireSyncUser, async (req, res) => {
     if (req.user?.role !== 'faculty') {
         return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Only teachers use this.' } });
@@ -471,22 +474,78 @@ router.post('/personal', requireSyncUser, async (req, res) => {
         await ensureNotificationsTable(client);
         const me = await client.query('SELECT faculty_id FROM users WHERE id = $1', [req.user.userId]);
         const facultyId = me.rows[0]?.faculty_id;
-        if (!facultyId) return res.status(400).json({ success: false, error: { code: 'NOT_LINKED', message: 'Your login is not linked to a faculty record yet.' } });
+        if (!facultyId) return res.status(400).json({ success: false, error: { code: 'NOT_LINKED', message: 'Your login is not linked to a faculty record yet. Ask the HOD to save the Faculty list.' } });
+
+        const body = req.body || {};
+        const today = new Date().toISOString().slice(0, 10);
+        const now = new Date().toISOString();
 
         await client.query('BEGIN');
-        const current = await client.query("SELECT key, data FROM workspace_extras WHERE key IN ('leaveEntries', 'version') FOR UPDATE");
+        const current = await client.query("SELECT key, data FROM workspace_extras WHERE key IN ('leaveEntries', 'requests', 'substitutions', 'version') FOR UPDATE");
         const stored = Object.fromEntries(current.rows.map((r) => [r.key, r.data]));
-        const others = (Array.isArray(stored.leaveEntries) ? stored.leaveEntries : []).filter((l) => l?.facultyId !== facultyId);
-        const mine = asArray(req.body?.leaveEntries)
-            .filter((l) => l && l.facultyId === facultyId && typeof l.date === 'string')
-            .map((l) => ({ id: cleanText(l.id, generatedId('leave', 0)), facultyId, date: l.date.slice(0, 10), reason: cleanText(l.reason, 'Leave').slice(0, 200), status: 'approved' }));
-        await client.query(
-            `INSERT INTO workspace_extras (key, data, updated_at) VALUES ('leaveEntries', $1, NOW())
+        let leave = Array.isArray(stored.leaveEntries) ? stored.leaveEntries : [];
+        let requests = Array.isArray(stored.requests) ? stored.requests : [];
+        let substitutions = Array.isArray(stored.substitutions) ? stored.substitutions : [];
+
+        // Withdraw / cancel my leave: pending always, approved only for today or later (past leave stays on record).
+        const cancelLeave = new Set(asArray(body.cancelLeaveIds).map(String));
+        const cancelledDates = new Set();
+        leave = leave.filter((l) => {
+            if (!cancelLeave.has(String(l?.id)) || l.facultyId !== facultyId) return true;
+            const removable = l.status === 'pending' || String(l.date).slice(0, 10) >= today;
+            if (removable && l.status === 'approved') cancelledDates.add(String(l.date).slice(0, 10));
+            return !removable;
+        });
+        // My lectures are back on those days: drop their substitute arrangements.
+        if (cancelledDates.size) substitutions = substitutions.filter((x) => !(x?.originalFacultyId === facultyId && cancelledDates.has(x.date)));
+
+        // New leave applications (idempotent by id).
+        const leaveIds = new Set(leave.map((l) => String(l?.id)));
+        let added = 0;
+        for (const l of asArray(body.newLeave).slice(0, 120)) {
+            const id = cleanText(l?.id);
+            const date = String(l?.date || '').slice(0, 10);
+            if (!id || leaveIds.has(id) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+            leave.push({
+                id, facultyId, date, status: 'pending',
+                reason: cleanText(l.reason, 'Leave').slice(0, 300),
+                leaveType: LEAVE_TYPES.has(l.leaveType) ? l.leaveType : 'other',
+                groupId: cleanText(l.groupId, id).slice(0, 80),
+                appliedAt: Number.isNaN(new Date(l.appliedAt).getTime()) ? now : l.appliedAt,
+            });
+            leaveIds.add(id);
+            added += 1;
+        }
+
+        // Requests to the HOD: add new ones, withdraw my pending ones.
+        const cancelReq = new Set(asArray(body.cancelRequestIds).map(String));
+        requests = requests.filter((r) => !(cancelReq.has(String(r?.id)) && r.facultyId === facultyId && r.status === 'pending'));
+        const reqIds = new Set(requests.map((r) => String(r?.id)));
+        for (const r of asArray(body.newRequests).slice(0, 20)) {
+            const id = cleanText(r?.id);
+            if (!id || reqIds.has(id)) continue;
+            requests.push({
+                id, facultyId, status: 'pending',
+                type: REQUEST_TYPES.has(r.type) ? r.type : 'other',
+                reason: cleanText(r.reason, 'Request').slice(0, 1000),
+                date: /^\d{4}-\d{2}-\d{2}/.test(String(r.date || '')) ? String(r.date).slice(0, 10) : today,
+                timetableEntryId: cleanText(r.timetableEntryId) || undefined,
+                createdAt: Number.isNaN(new Date(r.createdAt).getTime()) ? now : r.createdAt,
+            });
+            reqIds.add(id);
+        }
+
+        const save = (key, value) => client.query(
+            `INSERT INTO workspace_extras (key, data, updated_at) VALUES ($1, $2, NOW())
              ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
-            [json([...others, ...mine])]
+            [key, json(value)]
         );
-        // Add notifications this teacher created that the server does not have yet.
-        const { notifications } = normalizeSnapshot({ notifications: asArray(req.body?.notifications) });
+        await save('leaveEntries', leave);
+        await save('requests', requests);
+        await save('substitutions', substitutions);
+
+        // Notifications this teacher created (e.g. "leave application") that the server does not have yet.
+        const { notifications } = normalizeSnapshot({ notifications: asArray(body.notifications) });
         for (const n of notifications.slice(0, 50)) {
             await client.query(
                 `INSERT INTO notifications (id, type, title, message, for_role, for_user_id, is_read, created_at, scheduled_for)
@@ -495,17 +554,13 @@ router.post('/personal', requireSyncUser, async (req, res) => {
             );
         }
         const newVersion = (Number(stored.version) || 0) + 1;
-        await client.query(
-            `INSERT INTO workspace_extras (key, data, updated_at) VALUES ('version', $1, NOW())
-             ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
-            [json(newVersion)]
-        );
+        await save('version', newVersion);
         await client.query('COMMIT');
-        res.json({ success: true, data: { version: newVersion, leaveCount: mine.length } });
+        res.json({ success: true, data: { version: newVersion, leaveAdded: added } });
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
         console.error('Personal sync error:', error);
-        res.status(500).json({ success: false, error: { code: 'PERSONAL_SYNC_ERROR', message: 'Could not save your leave.' } });
+        res.status(500).json({ success: false, error: { code: 'PERSONAL_SYNC_ERROR', message: 'Could not send your leave / request.' } });
     } finally {
         client.release();
     }

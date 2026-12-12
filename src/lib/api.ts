@@ -383,8 +383,12 @@ export const syncAPI = {
         return response.data;
     },
 
-    /** Teacher: save only my own leave + notifications I created. */
-    savePersonal: async (data: { leaveEntries: LeaveEntry[]; notifications: Notification[] }) => {
+    /** Teacher: send only my own changes (new applications/requests, withdrawals) + notifications I created. */
+    savePersonal: async (data: {
+        newLeave: LeaveEntry[]; cancelLeaveIds: string[];
+        newRequests: Request[]; cancelRequestIds: string[];
+        notifications: Notification[];
+    }) => {
         const response = await retrySharedRequest(() => api.post<unknown, ApiEnvelope<{ version: number }>>('/sync/personal', data, { timeout: SYNC_TIMEOUT_MS }));
         return response.data;
     },

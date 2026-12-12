@@ -207,7 +207,7 @@ export interface Conflict {
 }
 
 // --- Requests ---
-export type RequestType = 'leave' | 'swap' | 'time_change' | 'replacement';
+export type RequestType = 'leave' | 'swap' | 'time_change' | 'replacement' | 'other';
 export type RequestStatus = 'pending' | 'approved' | 'rejected';
 
 export interface Request {
@@ -226,12 +226,21 @@ export interface Request {
   hodNote?: string;
 }
 
+export type LeaveType = 'casual' | 'sick' | 'duty' | 'other';
+
+/** One leave day. A multi-day application = several entries sharing `groupId`. */
 export interface LeaveEntry {
   id: string;
   facultyId: string;
   date: string;
   reason: string;
+  /** pending = applied by the teacher, waiting for the HOD; only approved leave removes lectures. */
   status: RequestStatus;
+  leaveType?: LeaveType;
+  groupId?: string;
+  appliedAt?: string;
+  decidedAt?: string;
+  hodNote?: string;
 }
 
 // --- Notifications ---

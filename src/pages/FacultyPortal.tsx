@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Bell, CalendarDays, CalendarX2, Clock3, LogOut, MapPin, UserCheck, CalendarRange, XCircle, CheckCircle2 } from "lucide-react";
+import { Bell, CalendarDays, CalendarX2, Clock3, LogOut, UserCheck, CalendarRange, XCircle, CheckCircle2, UserRound, Send, MessageSquarePlus, Download, CalendarPlus, Printer, BookOpen } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,20 @@ import { authAPI } from "@/lib/api";
 import { useTimetableStore } from "@/store/timetableStore";
 import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
 import { cn, formatTime } from "@/lib/utils";
-import { TimetableEntry } from "@/types";
+import { LeaveType, Request, RequestStatus, TimetableEntry } from "@/types";
+import { Textarea } from "@/components/ui/textarea";
+import { LEAVE_TYPES, LeaveApplication, REQUEST_TYPES, groupLeave, leaveTypeLabel, prettyDay, prettyRange, requestTypeLabel } from "@/lib/leave";
+import { describeAvailability } from "@/lib/facultyAvailability";
+import { downloadIcs, printWeek } from "@/lib/myTimetableExport";
+
+const StatusBadge = ({ status }: { status: RequestStatus }) => (
+  <span className={cn("shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold",
+    status === "approved" && "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+    status === "pending" && "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
+    status === "rejected" && "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300")}>
+    {status === "approved" ? "Approved" : status === "pending" ? "Pending" : "Rejected"}
+  </span>
+);
 import { dateOfWeekdayThisWeek, isoDate, leaveOn, lectureStateOn, weekdayOf } from "@/lib/dailyStatus";
 
 const minutesFromTime = (value: string) => {
@@ -18,7 +31,7 @@ const minutesFromTime = (value: string) => {
   return hours * 60 + minutes;
 };
 
-type Tab = "today" | "week" | "leave";
+type Tab = "today" | "week" | "leave" | "me";
 interface Lecture { entry: TimetableEntry; substituteFor?: string }
 
 /** Faculty: today's classes, the full week, and applying for leave (lectures are removed automatically). */
@@ -26,11 +39,12 @@ const FacultyPortal = () => {
   const {
     currentUser, setCurrentUser, faculty, subjects, classrooms, semesters, timetableEntries, notifications,
     substitutions, collegeConfig, leaveEntries, addLeave, deleteLeave, addNotification,
+    requests, addRequest, deleteRequest,
   } = useTimetableStore();
   const [now, setNow] = useState(() => new Date());
   // Tab lives in the address (?tab=week) so the phone bottom bar can switch it.
   const [params, setParams] = useSearchParams();
-  const tab: Tab = (["today", "week", "leave"] as const).includes(params.get("tab") as Tab) ? (params.get("tab") as Tab) : "today";
+  const tab: Tab = (["today", "week", "leave", "me"] as const).includes(params.get("tab") as Tab) ? (params.get("tab") as Tab) : "today";
   const setTab = (t: Tab) => setParams(t === "today" ? {} : { tab: t });
   const todayIso = isoDate(now);
   const today = weekdayOf(todayIso);
@@ -75,52 +89,104 @@ const FacultyPortal = () => {
     return { subject, room, semester, division };
   };
 
-  // ---- Leave form ----
+  // ---- Leave application ----
   const [from, setFrom] = useState(todayIso);
   const [to, setTo] = useState("");
   const [reason, setReason] = useState("");
-  const myLeaves = useMemo(() => (me ? leaveEntries.filter(l => l.facultyId === me.id && /^\d{4}-/.test(l.date)) : [])
-    .sort((a, b) => b.date.localeCompare(a.date)), [leaveEntries, me]);
+  const [leaveType, setLeaveType] = useState<LeaveType>("casual");
+  const myApplications = useMemo(() => (me ? groupLeave(leaveEntries.filter(l => l.facultyId === me.id)) : []), [leaveEntries, me]);
+  const pendingCount = myApplications.filter(a => a.status === "pending").length;
+  const yearStart = `${now.getFullYear()}-01-01`;
+  const approvedThisYear = (t: LeaveType) => me ? leaveEntries.filter(l => l.facultyId === me.id && l.status === "approved" && (l.leaveType || "other") === t && l.date >= yearStart).length : 0;
+
+  /** Working days in the range that don't already have leave (pending or approved). */
+  const daysInRange = () => {
+    if (!me) return [] as string[];
+    const start = new Date(`${from}T00:00`);
+    const end = new Date(`${(to || from)}T00:00`);
+    if (Number.isNaN(start.getTime()) || end < start) return [];
+    const holidays = new Set((collegeConfig.holidays || []).map(h => h.date));
+    const taken = new Set(leaveEntries.filter(l => l.facultyId === me.id && l.status !== "rejected").map(l => l.date.slice(0, 10)));
+    const dates: string[] = [];
+    for (const d = new Date(start); d <= end && dates.length < 60; d.setDate(d.getDate() + 1)) {
+      const iso = isoDate(d);
+      if (!collegeConfig.workingDays.includes(weekdayOf(iso)) || holidays.has(iso) || taken.has(iso)) continue;
+      dates.push(iso);
+    }
+    return dates;
+  };
+  const rangeDays = daysInRange();
+  const rangeLectures = rangeDays.reduce((n, iso) => n + lecturesOn(iso).filter(l => !l.substituteFor).length, 0);
 
   const applyLeave = () => {
     if (!me) return;
-    const start = new Date(`${from}T00:00`);
-    const end = new Date(`${(to || from)}T00:00`);
-    if (Number.isNaN(start.getTime()) || end < start) return toast.error("Check the dates");
-    const holidays = new Set((collegeConfig.holidays || []).map(h => h.date));
-    const dates: string[] = [];
-    for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-      const iso = isoDate(d);
-      if (!collegeConfig.workingDays.includes(weekdayOf(iso)) || holidays.has(iso)) continue;
-      if (leaveOn(me.id, iso, leaveEntries)) continue;
-      dates.push(iso);
-    }
-    if (dates.length === 0) return toast.info("No working days in that range (or leave already applied).");
-    let lectures = 0;
-    for (const iso of dates) {
-      addLeave({ facultyId: me.id, date: iso, reason: reason.trim() || "Leave", status: "approved" });
-      lectures += lecturesOn(iso).filter(l => !l.substituteFor).length;
-    }
-    const when = dates.length === 1 ? new Date(`${dates[0]}T00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }) : `${dates.length} days (${dates[0]} → ${dates[dates.length - 1]})`;
+    if (to && to < from) return toast.error("'To' must be on or after 'From'");
+    if (!reason.trim()) return toast.error("Please write a reason for the HOD");
+    if (rangeDays.length === 0) return toast.info("No working days in that range (or you already applied for them).");
+    const groupId = `leave-${Date.now().toString(36)}`;
+    const appliedAt = new Date().toISOString();
+    for (const iso of rangeDays) addLeave({ facultyId: me.id, date: iso, reason: reason.trim(), status: "pending", leaveType, groupId, appliedAt });
+    const when = prettyRange(rangeDays[0], rangeDays[rangeDays.length - 1]);
     addNotification({
       type: "system",
-      title: `${me.name} on leave · ${when}`,
-      message: lectures > 0
-        ? `${lectures} lecture(s) were removed from the timetable and marked absent. Assign substitutes in Leave & Substitutes.`
-        : `${reason.trim() || "Leave"} — no lectures affected.`,
+      title: `Leave application · ${me.name}`,
+      message: `${leaveTypeLabel(leaveType)} · ${when} (${rangeDays.length} day${rangeDays.length === 1 ? "" : "s"}, ${rangeLectures} lecture${rangeLectures === 1 ? "" : "s"}) — ${reason.trim()}. Approve or reject in Leave & Substitutes.`,
       forRole: "hod",
     });
-    if (lectures > 0) {
-      addNotification({
-        type: "lecture_changed",
-        title: `Lecture update · ${when}`,
-        message: `${me.name}'s lectures are cancelled (teacher on leave) unless a substitute is announced.`,
-        forRole: "student",
-      });
-    }
-    toast.success(`Leave applied for ${when}. ${lectures} lecture(s) removed — admin notified.`);
+    toast.success(`Application sent for ${when}. You'll be notified when the HOD decides.`);
     setReason(""); setTo("");
   };
+
+  const withdraw = (app: LeaveApplication) => {
+    const label = app.status === "pending" ? "Withdraw this application?" : "Cancel this leave? Your lectures come back on those days.";
+    if (!confirm(label)) return;
+    const futureDays = app.days.filter(d => app.status === "pending" || d.date.slice(0, 10) >= todayIso);
+    futureDays.forEach(d => deleteLeave(d.id));
+    if (app.status === "approved" && me) {
+      addNotification({ type: "system", title: `${me.name} cancelled leave`, message: `${prettyRange(futureDays[0].date, futureDays[futureDays.length - 1].date)} — they will take their lectures. Remove any substitutes you arranged.`, forRole: "hod" });
+    }
+    toast.success(app.status === "pending" ? "Application withdrawn" : "Leave cancelled — your lectures are back");
+  };
+
+  // ---- Requests to the HOD ----
+  const [reqType, setReqType] = useState<Request["type"]>("time_change");
+  const [reqEntry, setReqEntry] = useState("");
+  const [reqDate, setReqDate] = useState(todayIso);
+  const [reqText, setReqText] = useState("");
+  const myRequests = useMemo(() => (me ? requests.filter(r => r.facultyId === me.id && r.type !== "leave") : [])
+    .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")), [requests, me]);
+  const myWeekly = useMemo(() => me ? timetableEntries.filter(e => e.facultyId === me.id)
+    .sort((a, b) => collegeConfig.workingDays.indexOf(a.day) - collegeConfig.workingDays.indexOf(b.day) || a.startTime.localeCompare(b.startTime)) : [],
+  [timetableEntries, me, collegeConfig.workingDays]);
+  const lectureLabel = (e: TimetableEntry) => { const d = details(e); return `${e.day.slice(0, 3)} ${formatTime(e.startTime)} · ${d.subject?.name || "Lecture"} · Sem ${d.semester?.number ?? "?"}-${d.division?.name ?? "?"}${e.batch ? ` ${e.batch}` : ""}`; };
+
+  const sendRequest = () => {
+    if (!me) return;
+    if (reqText.trim().length < 5) return toast.error("Please describe what you need");
+    const entry = myWeekly.find(e => e.id === reqEntry);
+    addRequest({ facultyId: me.id, type: reqType, status: "pending", reason: reqText.trim(), date: reqDate, timetableEntryId: entry?.id });
+    addNotification({
+      type: "system",
+      title: `Request from ${me.name}`,
+      message: `${requestTypeLabel(reqType)}${entry ? ` · ${lectureLabel(entry)}` : ""} — ${reqText.trim()}`,
+      forRole: "hod",
+    });
+    toast.success("Request sent to the HOD");
+    setReqText(""); setReqEntry("");
+  };
+
+  // ---- Me ----
+  const mySubjects = me ? subjects.filter(sub => sub.facultyId === me.id || me.subjectIds?.includes(sub.id)) : [];
+  const weeklyCount = new Set(myWeekly.map(e => (e.groupKey ? `${e.groupKey}|${e.day}|${e.startTime}` : e.id))).size;
+  const upcomingDuties = useMemo(() => {
+    if (!me) return [];
+    return substitutions
+      .filter(x => x.substituteFacultyId === me.id && x.date >= todayIso)
+      .map(x => ({ x, entry: timetableEntries.find(e => e.id === x.entryId), forName: faculty.find(f => f.id === x.originalFacultyId)?.name }))
+      .filter(d => d.entry)
+      .sort((a, b) => a.x.date.localeCompare(b.x.date) || a.entry!.startTime.localeCompare(b.entry!.startTime));
+  }, [substitutions, timetableEntries, faculty, me, todayIso]);
+  const exportLectures = myWeekly.map(entry => { const d = details(entry); return { entry, subject: `${d.subject?.name || "Lecture"}${entry.batch ? ` (${entry.batch})` : ""}`, place: `Sem ${d.semester?.number ?? "?"} Div ${d.division?.name ?? "?"} · Room ${d.room?.roomNumber || "—"}` }; });
 
   const LectureRow = ({ entry, substituteFor, iso, compact }: Lecture & { iso: string; compact?: boolean }) => {
     const d = details(entry);
@@ -152,6 +218,7 @@ const FacultyPortal = () => {
     { id: "today", label: "Today", icon: CalendarDays },
     { id: "week", label: "My week", icon: CalendarRange },
     { id: "leave", label: "Leave", icon: CalendarX2 },
+    { id: "me", label: "Me", icon: UserRound },
   ];
 
   return (
@@ -241,33 +308,199 @@ const FacultyPortal = () => {
           )}
 
           {tab === "leave" && (
-            <div className="grid gap-5 lg:grid-cols-[380px_1fr]">
-              <section className="bg-card p-5 space-y-4">
-                <div className="flex items-center gap-2"><CalendarX2 className="h-5 w-5 text-primary" /><h2 className="font-bold">Apply for leave</h2></div>
-                <p className="text-sm text-muted-foreground">Your lectures on these days are removed from the timetable automatically and you are marked absent. The admin is notified to arrange substitutes.</p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5"><Label>From</Label><Input type="date" value={from} min={todayIso} onChange={e => setFrom(e.target.value)} /></div>
-                  <div className="space-y-1.5"><Label>To (optional)</Label><Input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></div>
+            <div className="grid gap-5 lg:grid-cols-[400px_1fr]">
+              <div className="space-y-5">
+                <section className="bg-card p-5 space-y-4">
+                  <div className="flex items-center gap-2"><CalendarX2 className="h-5 w-5 text-primary" /><h2 className="font-bold">Apply for leave</h2></div>
+                  <p className="text-sm text-muted-foreground">Your application goes to the HOD. Your lectures are removed only after it is approved.</p>
+                  <div className="space-y-1.5">
+                    <Label>Type of leave</Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {LEAVE_TYPES.map(t => (
+                        <button key={t.value} type="button" onClick={() => setLeaveType(t.value)} aria-pressed={leaveType === t.value}
+                          className={cn("rounded-xl border px-3 py-2 text-sm font-medium text-left transition-colors",
+                            leaveType === t.value ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-muted")}>
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5"><Label htmlFor="lv-from">From</Label><Input id="lv-from" type="date" value={from} min={todayIso} onChange={e => setFrom(e.target.value)} /></div>
+                    <div className="space-y-1.5"><Label htmlFor="lv-to">To <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="lv-to" type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="lv-reason">Reason</Label>
+                    <Textarea id="lv-reason" rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. Fever, doctor advised rest" />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {rangeDays.length === 0 ? "No working days left in this range." : `${rangeDays.length} working day${rangeDays.length === 1 ? "" : "s"} · ${rangeLectures} lecture${rangeLectures === 1 ? "" : "s"} would need a substitute.`}
+                  </p>
+                  <Button onClick={applyLeave} className="w-full gap-2" disabled={rangeDays.length === 0}><Send className="h-4 w-4" /> Send application</Button>
+                </section>
+
+                <section className="bg-card p-5">
+                  <h2 className="font-bold mb-3">Leave taken this year</h2>
+                  <div className="grid grid-cols-2 gap-2">
+                    {LEAVE_TYPES.map(t => (
+                      <div key={t.value} className="rounded-xl border border-border p-3">
+                        <p className="text-2xl font-bold tabular-nums">{approvedThisYear(t.value)}</p>
+                        <p className="text-xs text-muted-foreground">{t.label} (days)</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+
+              <div className="space-y-5">
+                <section className="bg-card p-5">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <h2 className="font-bold">My applications</h2>
+                    {pendingCount > 0 && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">{pendingCount} waiting</span>}
+                  </div>
+                  {myApplications.length === 0 ? <p className="text-sm text-muted-foreground">No leave applied yet.</p> : (
+                    <ul className="space-y-2.5">
+                      {myApplications.map(app => {
+                        const canWithdraw = app.status === "pending" || (app.status === "approved" && app.to >= todayIso);
+                        const lectures = app.days.reduce((n, d) => n + lecturesOn(d.date.slice(0, 10)).filter(x => !x.substituteFor).length, 0);
+                        const covered = app.status === "approved" ? app.days.reduce((n, d) => n + lecturesOn(d.date.slice(0, 10)).filter(x => !x.substituteFor && lectureStateOn(x.entry, d.date.slice(0, 10), ctx).state === "substitute").length, 0) : 0;
+                        return (
+                          <li key={app.key} className="rounded-xl border border-border p-3.5">
+                            <div className="flex items-start gap-3">
+                              <div className="min-w-0 flex-1">
+                                <p className="font-semibold text-sm">{prettyRange(app.from, app.to)} <span className="font-normal text-muted-foreground">· {app.days.length} day{app.days.length === 1 ? "" : "s"}</span></p>
+                                <p className="text-xs text-muted-foreground mt-0.5">{leaveTypeLabel(app.leaveType)} · {app.reason}</p>
+                                <p className="text-xs text-muted-foreground mt-0.5">{lectures} lecture{lectures === 1 ? "" : "s"}{app.status === "approved" && lectures ? ` · ${covered} covered by substitutes` : ""}</p>
+                                {app.hodNote && <p className="mt-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-xs"><span className="font-semibold">HOD:</span> {app.hodNote}</p>}
+                              </div>
+                              <StatusBadge status={app.status} />
+                            </div>
+                            {canWithdraw && (
+                              <div className="mt-2 flex justify-end">
+                                <Button size="sm" variant="ghost" onClick={() => withdraw(app)}>{app.status === "pending" ? "Withdraw" : "Cancel leave"}</Button>
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+
+                <section className="bg-card p-5 space-y-3">
+                  <div className="flex items-center gap-2"><MessageSquarePlus className="h-5 w-5 text-primary" /><h2 className="font-bold">Request to HOD</h2></div>
+                  <p className="text-sm text-muted-foreground">Need a lecture moved, a swap or something else? Send it here and track the answer.</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label>What do you need?</Label>
+                      <select value={reqType} onChange={e => setReqType(e.target.value as Request["type"])} className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm">
+                        {REQUEST_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Lecture <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                      <select value={reqEntry} onChange={e => setReqEntry(e.target.value)} className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm">
+                        <option value="">— None —</option>
+                        {myWeekly.map(e => <option key={e.id} value={e.id}>{lectureLabel(e)}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5"><Label htmlFor="rq-date">From date</Label><Input id="rq-date" type="date" value={reqDate} min={todayIso} onChange={e => setReqDate(e.target.value)} /></div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label htmlFor="rq-text">Details</Label>
+                      <Textarea id="rq-text" rows={3} value={reqText} onChange={e => setReqText(e.target.value)} placeholder="e.g. Please move my Monday 9:00 lecture to 11:00 — I have a university meeting every Monday morning." />
+                    </div>
+                  </div>
+                  <Button onClick={sendRequest} variant="outline" className="w-full gap-2"><Send className="h-4 w-4" /> Send request</Button>
+                  {myRequests.length > 0 && (
+                    <ul className="divide-y divide-border pt-1">
+                      {myRequests.map(r => {
+                        const entry = timetableEntries.find(e => e.id === r.timetableEntryId);
+                        return (
+                          <li key={r.id} className="py-3 flex items-start gap-3">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold">{requestTypeLabel(r.type)}</p>
+                              {entry && <p className="text-xs text-muted-foreground">{lectureLabel(entry)}</p>}
+                              <p className="text-xs text-muted-foreground mt-0.5">{r.reason}</p>
+                              {r.hodNote && <p className="mt-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-xs"><span className="font-semibold">HOD:</span> {r.hodNote}</p>}
+                            </div>
+                            <div className="flex flex-col items-end gap-1">
+                              <StatusBadge status={r.status} />
+                              {r.status === "pending" && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { deleteRequest(r.id); toast.success("Request withdrawn"); }}>Withdraw</Button>}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            </div>
+          )}
+
+          {tab === "me" && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <section className="bg-card p-5 space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="grid h-12 w-12 place-items-center rounded-full bg-primary/10 text-lg font-bold text-primary">{me.name.split(" ").map(n => n[0]).join("").slice(0, 2)}</div>
+                  <div className="min-w-0">
+                    <p className="font-bold leading-tight">{me.name}</p>
+                    <p className="text-xs text-muted-foreground truncate">{me.designation}{me.department ? `, ${me.department}` : ""} · {me.type === "visiting" ? "Visiting" : "Permanent"}</p>
+                    <p className="text-xs text-muted-foreground truncate">{me.email}</p>
+                  </div>
                 </div>
-                <div className="space-y-1.5"><Label>Reason</Label><Input value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. Medical, family function" /></div>
-                {(() => { const n = lecturesOn(from).filter(l => !l.substituteFor).length; return from ? <p className="text-xs text-muted-foreground">{n} lecture(s) on {new Date(`${from}T00:00`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}{to && to !== from ? " (plus the other days)" : ""} will be removed.</p> : null; })()}
-                <Button onClick={applyLeave} className="w-full gap-2"><CalendarX2 className="h-4 w-4" /> Apply leave</Button>
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <div className="rounded-xl border border-border p-3 text-center"><p className="text-xl font-bold tabular-nums">{weeklyCount}</p><p className="text-[11px] text-muted-foreground">Lectures / week</p></div>
+                  <div className="rounded-xl border border-border p-3 text-center"><p className="text-xl font-bold tabular-nums">{me.weeklyLoad}</p><p className="text-[11px] text-muted-foreground">{me.type === "visiting" ? "Agreed / week" : "Normal load"}</p></div>
+                  <div className="rounded-xl border border-border p-3 text-center"><p className="text-xl font-bold tabular-nums">{mySubjects.length}</p><p className="text-[11px] text-muted-foreground">Subjects</p></div>
+                </div>
+                {weeklyCount > me.weeklyLoad && <p className="text-xs text-amber-700 dark:text-amber-400">You have {weeklyCount - me.weeklyLoad} lecture(s) above your load this week.</p>}
+                <div className="rounded-xl bg-muted/60 p-3 text-sm">
+                  <p className="font-semibold flex items-center gap-1.5"><Clock3 className="h-4 w-4 text-primary" /> Days &amp; hours in college</p>
+                  <p className="text-muted-foreground mt-0.5">{describeAvailability(me, collegeConfig.workingDays) || "All working days · whole day"}</p>
+                  {me.type === "visiting" && (me.preferredFrom || me.preferredTo) && <p className="text-xs text-muted-foreground">Preferred: {me.preferredFrom || "start"}–{me.preferredTo || "end"}</p>}
+                  <p className="text-xs text-muted-foreground mt-1">Need a change? Send a request to the HOD from the Leave tab.</p>
+                </div>
               </section>
+
+              <section className="bg-card p-5 space-y-3">
+                <h2 className="font-bold flex items-center gap-2"><Download className="h-5 w-5 text-primary" /> My timetable</h2>
+                <p className="text-sm text-muted-foreground">Add every lecture to your phone calendar (with a 10-minute reminder), or print it.</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Button onClick={() => { if (!exportLectures.length) return toast.info("No lectures yet"); downloadIcs(exportLectures, me.name, collegeDisplayName(collegeConfig.collegeName)); toast.success("Calendar file downloaded — open it to add your lectures"); }} className="gap-2"><CalendarPlus className="h-4 w-4" /> Add to phone calendar</Button>
+                  <Button variant="outline" onClick={() => {
+                    const ok = printWeek(collegeConfig.workingDays.map(day => ({ day, lectures: exportLectures.filter(l => l.entry.day === day) })), me.name, collegeDisplayName(collegeConfig.collegeName));
+                    if (!ok) toast.error("Allow pop-ups to print");
+                  }} className="gap-2"><Printer className="h-4 w-4" /> Print / PDF</Button>
+                </div>
+              </section>
+
               <section className="bg-card p-5">
-                <h2 className="font-bold mb-3">My leave</h2>
-                {myLeaves.length === 0 ? <p className="text-sm text-muted-foreground">No leave applied.</p> : (
+                <h2 className="font-bold mb-3 flex items-center gap-2"><BookOpen className="h-5 w-5 text-primary" /> My subjects</h2>
+                {mySubjects.length === 0 ? <p className="text-sm text-muted-foreground">No subjects assigned yet.</p> : (
                   <ul className="divide-y divide-border">
-                    {myLeaves.map(l => {
-                      const future = l.date >= todayIso;
-                      const n = lecturesOn(l.date).filter(x => !x.substituteFor).length;
-                      const covered = lecturesOn(l.date).filter(x => !x.substituteFor && lectureStateOn(x.entry, l.date, ctx).state === "substitute").length;
+                    {mySubjects.map(sub => {
+                      const n = new Set(myWeekly.filter(e => e.subjectId === sub.id).map(e => (e.groupKey ? `${e.groupKey}|${e.day}|${e.startTime}` : e.id))).size;
                       return (
-                        <li key={l.id} className="py-3 flex items-center gap-3">
-                          <div className="flex-1">
-                            <p className="font-medium text-sm">{new Date(`${l.date}T00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })} · <span className="text-[hsl(350_80%_44%)]">Absent</span></p>
-                            <p className="text-xs text-muted-foreground">{l.reason} · {n} lecture(s){n ? ` · ${covered} covered by substitutes` : ""}</p>
-                          </div>
-                          {future && <Button size="sm" variant="ghost" onClick={() => { deleteLeave(l.id); toast.success("Leave cancelled — your lectures are back"); }}>Cancel</Button>}
+                        <li key={sub.id} className="py-2.5 flex items-center gap-3 text-sm">
+                          <div className="min-w-0 flex-1"><p className="font-medium">{sub.name}</p><p className="text-xs text-muted-foreground">{sub.code} · Sem {sub.semester} · Div {sub.division}{sub.type === "lab" ? " · Lab" : ""}</p></div>
+                          <span className="text-xs text-muted-foreground tabular-nums">{n}/{sub.lectureCountPerWeek} a week</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+
+              <section className="bg-card p-5">
+                <h2 className="font-bold mb-3 flex items-center gap-2"><UserCheck className="h-5 w-5 text-primary" /> Substitute duties</h2>
+                {upcomingDuties.length === 0 ? <p className="text-sm text-muted-foreground">No extra lectures assigned to you.</p> : (
+                  <ul className="space-y-2">
+                    {upcomingDuties.slice(0, 12).map(({ x, entry, forName }) => {
+                      const d = details(entry!);
+                      return (
+                        <li key={x.id} className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-3 text-sm">
+                          <p className="font-semibold">{prettyDay(x.date)} · {formatTime(entry!.startTime)}–{formatTime(entry!.endTime)}</p>
+                          <p className="text-xs text-muted-foreground">{d.subject?.name || "Lecture"} · Sem {d.semester?.number ?? "?"}-{d.division?.name ?? "?"} · Room {d.room?.roomNumber || "—"} · for {forName || "a colleague"}</p>
                         </li>
                       );
                     })}

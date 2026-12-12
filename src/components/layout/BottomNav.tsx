@@ -1,11 +1,10 @@
 import { Link, useLocation } from "react-router-dom";
 import {
-  Bell, CalendarDays, CalendarRange, CalendarX2, Home, LayoutGrid, UserCheck, Zap, type LucideIcon,
+  CalendarDays, UserRound, CalendarRange, CalendarX2, Home, LayoutGrid, UserCheck, Zap, type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTimetableStore } from "@/store/timetableStore";
 import { useUiStore } from "@/store/uiStore";
-import { notificationsForUser } from "@/lib/notifications";
 
 interface Tab { to: string; label: string; icon: LucideIcon; match: (path: string, tab: string | null) => boolean; badge?: number }
 
@@ -16,10 +15,11 @@ interface Tab { to: string; label: string; icon: LucideIcon; match: (path: strin
 const BottomNav = () => {
   const { pathname, search } = useLocation();
   const tab = new URLSearchParams(search).get("tab");
-  const { currentUser, notifications, conflicts } = useTimetableStore();
+  const { currentUser, conflicts, leaveEntries, requests } = useTimetableStore();
+  const waiting = new Set(leaveEntries.filter(l => l.status === "pending").map(l => l.groupId || l.id)).size
+    + requests.filter(r => r.status === "pending" && r.type !== "leave").length;
   const setMenuOpen = useUiStore((s) => s.setMenuOpen);
   const menuOpen = useUiStore((s) => s.menuOpen);
-  const unread = notificationsForUser(notifications, currentUser).filter((n) => !n.isRead).length;
   const errors = conflicts.filter((c) => c.severity === "error").length;
   const page = pathname.split("/")[2] || "dashboard";
 
@@ -28,13 +28,13 @@ const BottomNav = () => {
       { to: "/app/dashboard", label: "Today", icon: CalendarDays, match: (p, t) => p === "dashboard" && (!t || t === "today") },
       { to: "/app/dashboard?tab=week", label: "My week", icon: CalendarRange, match: (p, t) => p === "dashboard" && t === "week" },
       { to: "/app/dashboard?tab=leave", label: "Leave", icon: CalendarX2, match: (p, t) => p === "dashboard" && t === "leave" },
-      { to: "/app/notifications", label: "Updates", icon: Bell, match: (p) => p === "notifications", badge: unread },
+      { to: "/app/dashboard?tab=me", label: "Me", icon: UserRound, match: (p, t) => p === "dashboard" && t === "me" },
     ]
     : [
       { to: "/app/dashboard", label: "Home", icon: Home, match: (p) => p === "dashboard" },
       { to: "/app/timetable", label: "Timetable", icon: CalendarDays, match: (p) => p === "timetable" },
       { to: "/app/generator", label: "Generate", icon: Zap, match: (p) => p === "generator", badge: errors },
-      { to: "/app/leave", label: "Leave", icon: UserCheck, match: (p) => p === "leave" },
+      { to: "/app/leave", label: "Leave", icon: UserCheck, match: (p) => p === "leave", badge: waiting },
     ];
 
   return (

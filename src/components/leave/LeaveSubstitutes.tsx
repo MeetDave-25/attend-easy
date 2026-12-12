@@ -11,6 +11,8 @@ import EmptyState from "@/components/shared/EmptyState";
 import { TimetableEntry } from "@/types";
 import { facultyAttendanceOn, isoDate } from "@/lib/dailyStatus";
 import { facultyAvailableAt } from "@/lib/facultyAvailability";
+import LeaveApplications from "./LeaveApplications";
+import { leaveTypeLabel } from "@/lib/leave";
 
 const weekdayOf = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString("en-US", { weekday: "long" });
 const prettyDate = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
@@ -86,8 +88,10 @@ const LeaveSubstitutes = () => {
     <div className="space-y-6">
       <div>
         <h2 className="section-title">Leave &amp; Substitutes</h2>
-        <p className="section-subtitle">Mark a teacher on leave for a date, then pick a free teacher for each of their lectures that day.</p>
+        <p className="section-subtitle">Approve teachers' leave applications, mark leave yourself, then pick a free teacher for each lecture.</p>
       </div>
+
+      <LeaveApplications />
 
       {(() => {
         const iso = isoDate(new Date());
@@ -157,7 +161,7 @@ const LeaveSubstitutes = () => {
                   <div>
                     <p className="font-semibold">{teacher?.name || "Unknown teacher"} · {prettyDate(leave.date)}</p>
                     <p className="text-sm text-muted-foreground">
-                      {leave.reason} · {holiday ? `College holiday (${holiday.name}) — no lectures` : lectures.length === 0 ? "No lectures that day" : `${covered} of ${lectures.length} lecture(s) covered`}
+                      {leave.leaveType ? `${leaveTypeLabel(leave.leaveType)} · ` : ""}{leave.reason} · {holiday ? `College holiday (${holiday.name}) — no lectures` : lectures.length === 0 ? "No lectures that day" : `${covered} of ${lectures.length} lecture(s) covered`}
                     </p>
                   </div>
                   <Button variant="ghost" size="sm" className="text-red-500 gap-1.5" onClick={() => {

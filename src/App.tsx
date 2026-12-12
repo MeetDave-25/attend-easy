@@ -63,6 +63,15 @@ const App = () => {
     let errorToastShown = false;
     let saveTimer: number | undefined;
     let retryTimer: number | undefined;
+    // Teacher outbox: exactly what this teacher added or withdrew since the last successful send.
+    const outbox = { newLeave: new Set<string>(), cancelLeave: new Set<string>(), newReq: new Set<string>(), cancelReq: new Set<string>() };
+    const trackOwn = <T extends { id: string; facultyId: string }>(next: T[], prev: T[], add: Set<string>, cancel: Set<string>) => {
+      const me = myFacultyId();
+      const prevIds = new Set(prev.filter(x => x.facultyId === me).map(x => x.id));
+      const nextIds = new Set(next.filter(x => x.facultyId === me).map(x => x.id));
+      for (const id of nextIds) if (!prevIds.has(id)) { add.add(id); cancel.delete(id); }
+      for (const id of prevIds) if (!nextIds.has(id)) { if (add.has(id)) add.delete(id); else cancel.add(id); }
+    };
 
     const unionById = <T extends { id: string }>(a: T[], b: T[]) => {
       const map = new Map<string, T>();
@@ -85,12 +94,30 @@ const App = () => {
       let data: Parameters<typeof local.hydrateSharedData>[0];
       if (role === "hod" && pending) {
         // HOD's own edits win; only add what others created meanwhile (teacher leave, notifications).
-        data = { leaveEntries: unionById(local.leaveEntries, remoteLeave), notifications: unionById(local.notifications, remoteNotifications) };
-      } else if (role === "faculty" && pending) {
-        const me = myFacultyId();
+        // (A local "pending" item missing on the server was withdrawn by the teacher — don't bring it back.)
+        const remoteReq = Array.isArray(remote.requests) ? remote.requests : [];
+        const rl = new Set(remoteLeave.map(l => l.id));
+        const rr = new Set(remoteReq.map(r => r.id));
+        data = {
+          leaveEntries: unionById(local.leaveEntries.filter(l => l.status !== "pending" || rl.has(l.id)), remoteLeave),
+          requests: unionById(local.requests.filter(r => r.status !== "pending" || rr.has(r.id)), remoteReq),
+          notifications: unionById(local.notifications, remoteNotifications),
+        };
+      } else if (role === "faculty" && (pending || outbox.newLeave.size || outbox.cancelLeave.size || outbox.newReq.size || outbox.cancelReq.size)) {
+        // Server copy (with the HOD's decisions) + my unsent applications − my unsent withdrawals.
+        const remoteReq = Array.isArray(remote.requests) ? remote.requests : [];
+        const remoteLeaveIds = new Set(remoteLeave.map(l => l.id));
+        const remoteReqIds = new Set(remoteReq.map(r => r.id));
         data = {
           ...shared, ...(collegeConfig ? { collegeConfig } : {}),
-          leaveEntries: [...remoteLeave.filter(l => l.facultyId !== me), ...local.leaveEntries.filter(l => l.facultyId === me)],
+          leaveEntries: [
+            ...remoteLeave.filter(l => !outbox.cancelLeave.has(l.id)),
+            ...local.leaveEntries.filter(l => outbox.newLeave.has(l.id) && !remoteLeaveIds.has(l.id)),
+          ],
+          requests: [
+            ...remoteReq.filter(r => !outbox.cancelReq.has(r.id)),
+            ...local.requests.filter(r => outbox.newReq.has(r.id) && !remoteReqIds.has(r.id)),
+          ],
           notifications: unionById(local.notifications, remoteNotifications),
         };
       } else {
@@ -153,12 +180,25 @@ const App = () => {
           });
           if (result && typeof result.version === "number") version = result.version;
         } else {
-          const me = myFacultyId();
+          const sent = {
+            newLeave: [...outbox.newLeave], cancelLeave: [...outbox.cancelLeave],
+            newReq: [...outbox.newReq], cancelReq: [...outbox.cancelReq],
+          };
           const result = await syncAPI.savePersonal({
-            leaveEntries: st.leaveEntries.filter(l => l.facultyId === me),
-            notifications: st.notifications,
+            newLeave: st.leaveEntries.filter(l => outbox.newLeave.has(l.id)),
+            cancelLeaveIds: sent.cancelLeave,
+            newRequests: st.requests.filter(r => outbox.newReq.has(r.id)),
+            cancelRequestIds: sent.cancelReq,
+            notifications: st.notifications.filter(n => !n.isRead || n.forRole !== "faculty").slice(0, 50),
           });
+          // Clear only what was sent (new changes made meanwhile stay queued).
+          sent.newLeave.forEach(id => outbox.newLeave.delete(id));
+          sent.cancelLeave.forEach(id => outbox.cancelLeave.delete(id));
+          sent.newReq.forEach(id => outbox.newReq.delete(id));
+          sent.cancelReq.forEach(id => outbox.cancelReq.delete(id));
           if (result && typeof result.version === "number") version = result.version;
+          // Pick up the server copy (e.g. HOD decisions) right away.
+          window.setTimeout(() => { void load(); }, 300);
         }
         errorToastShown = false;
         setSync("saved", "Saved — everyone can see it");
@@ -198,8 +238,12 @@ const App = () => {
           state.classrooms !== prev.classrooms || state.semesters !== prev.semesters || state.timeSlots !== prev.timeSlots ||
           state.timetableEntries !== prev.timetableEntries || state.notifications !== prev.notifications ||
           state.leaveEntries !== prev.leaveEntries || state.substitutions !== prev.substitutions || state.requests !== prev.requests)
-        : (state.leaveEntries !== prev.leaveEntries || state.notifications !== prev.notifications);
+        : (state.leaveEntries !== prev.leaveEntries || state.notifications !== prev.notifications || state.requests !== prev.requests);
       if (!changed) return;
+      if (role === "faculty") {
+        if (state.leaveEntries !== prev.leaveEntries) trackOwn(state.leaveEntries, prev.leaveEntries, outbox.newLeave, outbox.cancelLeave);
+        if (state.requests !== prev.requests) trackOwn(state.requests, prev.requests, outbox.newReq, outbox.cancelReq);
+      }
       pending = true;
       if (loadedOnce) { setSync("saving", "Saving…"); scheduleSave(); }
     });
