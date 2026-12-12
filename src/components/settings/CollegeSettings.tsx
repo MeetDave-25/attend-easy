@@ -9,6 +9,39 @@ import { Building2, Save } from "lucide-react";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+/** Small editor for the holiday list (date + name). */
+const HolidayEditor = ({ holidays, onChange }: { holidays: { date: string; name: string }[]; onChange: (h: { date: string; name: string }[]) => void }) => {
+  const [date, setDate] = useState("");
+  const [name, setName] = useState("");
+  const add = () => {
+    if (!date) return;
+    onChange([...holidays.filter(h => h.date !== date), { date, name: name.trim() || "Holiday" }].sort((a, b) => a.date.localeCompare(b.date)));
+    setDate(""); setName("");
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <Input type="date" value={date} onChange={e => setDate(e.target.value)} className="w-44" />
+        <Input placeholder="Name (e.g. Diwali)" value={name} onChange={e => setName(e.target.value)} className="flex-1 min-w-40"
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+        <Button type="button" variant="outline" onClick={add}>Add holiday</Button>
+      </div>
+      {holidays.length > 0 ? (
+        <ul className="flex flex-wrap gap-2">
+          {holidays.map(h => (
+            <li key={h.date} className="inline-flex items-center gap-2 rounded-full border border-border px-3 py-1 text-xs">
+              <span className="font-medium">{new Date(h.date + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
+              <span className="text-muted-foreground">{h.name}</span>
+              <button type="button" className="text-muted-foreground hover:text-red-500" aria-label={`Remove ${h.name}`}
+                onClick={() => onChange(holidays.filter(x => x.date !== h.date))}>×</button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-xs text-muted-foreground">No holidays added.</p>}
+    </div>
+  );
+};
+
 const CollegeSettings = () => {
   const { collegeConfig, updateCollegeConfig } = useTimetableStore();
   const [formData, setFormData] = useState(collegeConfig);
@@ -117,6 +150,44 @@ const CollegeSettings = () => {
                 )
               })}
             </div>
+          </div>
+
+          <div className="pt-6 border-t border-border space-y-3">
+            <div>
+              <Label className="block">Different end time on some days (optional)</Label>
+              <p className="text-xs text-muted-foreground mt-1">
+                E.g. Saturday half day: end at 13:00. Lectures are never placed after this time on that day.
+                After changing this, use "Auto-Generate" in Lecture Slots (or the generator simply skips later periods).
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {formData.workingDays.map((day) => (
+                <div key={day} className="space-y-1">
+                  <span className="text-xs font-medium">{day}</span>
+                  <Input
+                    type="time"
+                    value={formData.dayEndTimes?.[day] || ""}
+                    placeholder={formData.endTime}
+                    onChange={(e) => {
+                      const next = { ...(formData.dayEndTimes || {}) };
+                      if (e.target.value) next[day] = e.target.value; else delete next[day];
+                      setFormData({ ...formData, dayEndTimes: next });
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="pt-6 border-t border-border space-y-3">
+            <div>
+              <Label className="block">Holidays</Label>
+              <p className="text-xs text-muted-foreground mt-1">No lectures on these dates. The monthly Workload Report subtracts them.</p>
+            </div>
+            <HolidayEditor
+              holidays={formData.holidays || []}
+              onChange={(holidays) => setFormData({ ...formData, holidays })}
+            />
           </div>
         </div>
 

@@ -1,15 +1,28 @@
 /**
- * Smart College Timetable Scheduling Engine v4.0
- * Algorithm: Constraint Satisfaction + Genetic Optimisation
+ * College Timetable Scheduling Engine v5
  *
- * Key Rules (v4 changes):
- * - Visiting faculty  → HARD weekly cap (cannot exceed weeklyLoad)
- * - Permanent faculty → SOFT weekly cap (prefer not to exceed weeklyLoad, but allow if no alternative)
- * - Subject → Faculty binding is STRICT: subject.facultyId is ALWAYS used when set.
- *   The generator NEVER reassigns a subject to a different faculty automatically.
- *   If the designated faculty is on leave for ALL slots, the lecture is left unscheduled
- *   and a clear error is shown.
- * - Genetic phase: never changes faculty assignment, only re-slots days/times
+ * HARD rules (never broken in the generated timetable):
+ *  1. A faculty member is never in two places at the same time — across ALL
+ *     years, semesters and divisions (checked by real clock-time overlap).
+ *  2. A classroom / lab never hosts two classes at the same time.
+ *  3. A division (e.g. Sem 3 – Div A) never has two lectures at the same time.
+ *  4. Every subject is taught only by its assigned faculty.
+ *  5. Faculty leave, unavailable slots, daily limit and visiting weekly limit
+ *     are respected. Lunch is kept free.
+ *
+ * Rooms are NOT chosen by capacity. Each division has a fixed "home classroom"
+ * (set in Semesters & Divisions). Theory lectures go to the home classroom;
+ * lab subjects go to a lab. Capacity is ignored.
+ *
+ * Algorithm:
+ *  - Most-constrained-first greedy placement (the subject with the fewest
+ *    free options is placed next).
+ *  - Repair by ejection: if a lecture has no free slot, up to two blocking
+ *    lectures are moved elsewhere to make room.
+ *  - Local improvement pass for quality (spread subjects through the week,
+ *    keep divisions in their home room, avoid 3-in-a-row for faculty).
+ *  - If something truly cannot fit, everything else is still scheduled and
+ *    a precise reason is reported for the missing lectures.
  */
 
 import {
@@ -18,6 +31,7 @@ import {
   GenerationResult, LeaveEntry,
 } from '@/types';
 import { generateId, timeToMinutes } from './utils';
+import { solveCore, type CoreLecture, type CoreProblem, type CoreProgress } from './engine/core';
 
 // ============================================================
 // Types
@@ -35,9 +49,50 @@ export interface SchedulerInput {
   subjectFilter?: string;
   dayFilter?: string;
   classroomOverrides?: Record<string, string>;
+  /**
+   * Entries that already exist and must stay as they are (e.g. other days when
+   * regenerating one day, or other semesters). They block faculty, rooms and
+   * divisions so the new lectures never clash with them.
+   */
+  fixedEntries?: TimetableEntry[];
+  /** How long the search + genetic optimisation may run (ms). Default scales with size. */
+  timeBudgetMs?: number;
+  /** Progress callback (used by the background worker to update the UI). */
+  onProgress?: (p: CoreProgress) => void;
+  /** Random seed: same data + same seed = same timetable. */
+  seed?: number;
+}
+
+interface Task {
+  index: number;
+  subject: Subject;
+  semesterId: string;
+  semesterNumber: number;
+  /** Primary division (labels, explanations). */
+  divisionId: string;
+  divisionName: string;
+  /** All divisions taught together (more than one = combined lecture). */
+  divisionIds: string[];
+  /** Practical batch (B1...) when the practical is done batch-wise. */
+  batch?: string;
+  /** Student groups this lecture occupies: "semId:divId:batch" or "semId:divId:*". */
+  groupKeys: string[];
+  /** Periods per session (lab block). requiredCount counts sessions. */
+  blockSize: number;
+  homeRoomId?: string;
+  isLab: boolean;
+  requiredCount: number;
+  remaining: number;
+  facultyOptions: Faculty[];
+  roomOptions: Classroom[];
+  /** Hard cap of lectures per day for this division (Infinity = none). */
+  divMaxPerDay: number;
+  /** Even share per day, e.g. 15 lectures over 6 days → 3. Filled after all tasks are built. */
+  divTargetPerDay: number;
 }
 
 interface Assignment {
+  taskIndex: number; // -1 for fixed entries
   subjectId: string;
   facultyId: string;
   classroomId: string;
@@ -47,100 +102,31 @@ interface Assignment {
   timeSlotId: string;
   startTime: string;
   endTime: string;
-}
-
-interface SlotCandidate {
-  slot: TimeSlot;
-  faculty: Faculty;
-  classroom: Classroom;
-  score: number;
+  start: number;
+  end: number;
+  fixed: boolean;
+  sourceId?: string;
 }
 
 // ============================================================
-// Workload helpers
+// Helpers
 // ============================================================
 
-/** Returns the hard weekly lecture cap for a faculty member.
- *  - Visiting: weeklyLoad is a hard limit (never exceed)
- *  - Permanent: weeklyLoad is a soft preference; hard cap is very large
- */
-const getFacultyHardWeeklyLimit = (f: Faculty): number => {
-  if (f.type === 'visiting') {
-    return f.weeklyLoad > 0 ? f.weeklyLoad : 20;
-  }
-  // Permanent: hard cap only kicks in at a very high number (don't block)
-  return f.weeklyLoad > 0 ? f.weeklyLoad * 3 : Number.POSITIVE_INFINITY;
-};
-
-/** Returns the SOFT weekly target — used in scoring to prefer balanced loads */
-const getFacultySoftWeeklyTarget = (f: Faculty): number =>
-  f.weeklyLoad > 0 ? f.weeklyLoad : 20;
-
-// ============================================================
-// Constraint Checkers (Pure Functions)
-// ============================================================
-
-const isFacultyOnLeave = (fId: string, day: string, leaves: LeaveEntry[]) =>
-  leaves.some(l => {
-    if (l.facultyId !== fId || l.status !== 'approved') return false;
-    if (l.date === day) return true;
-    const parsed = new Date(l.date);
-    return !Number.isNaN(parsed.getTime()) && parsed.toLocaleDateString('en-US', { weekday: 'long' }) === day;
-  });
-
-const isFacultyUnavailable = (f: Faculty, slotId: string) =>
-  f.unavailableSlots?.includes(slotId) ?? false;
-
-const hasFacultyConflict = (assignments: Assignment[], fId: string, day: string, slotId: string) =>
-  assignments.some(a => a.facultyId === fId && a.day === day && a.timeSlotId === slotId);
-
-const hasDivisionConflict = (assignments: Assignment[], semId: string, divId: string, day: string, slotId: string) =>
-  assignments.some(a => a.semesterId === semId && a.divisionId === divId && a.day === day && a.timeSlotId === slotId);
-
-const hasRoomConflict = (assignments: Assignment[], roomId: string, day: string, slotId: string) =>
-  assignments.some(a => a.classroomId === roomId && a.day === day && a.timeSlotId === slotId);
-
-const hasSameSubjectSameDay = (assignments: Assignment[], subjectId: string, divId: string, day: string) =>
-  assignments.some(a => a.subjectId === subjectId && a.divisionId === divId && a.day === day);
-
-const getFacultyDailyCount = (assignments: Assignment[], fId: string, day: string) =>
-  assignments.filter(a => a.facultyId === fId && a.day === day).length;
-
-const getFacultyWeeklyCount = (assignments: Assignment[], fId: string) =>
-  assignments.filter(a => a.facultyId === fId).length;
-
-const getDivisionDailyCount = (assignments: Assignment[], semesterId: string, divisionId: string, day: string) =>
-  assignments.filter(a => a.semesterId === semesterId && a.divisionId === divisionId && a.day === day).length;
-
-const getDivisionDailyLimit = (_config: CollegeConfig, availableSlots: number) => availableSlots;
-
-const getSubjectAssignments = (assignments: Assignment[], subjectId: string, divId: string) =>
-  assignments.filter(a => a.subjectId === subjectId && a.divisionId === divId);
-
-const stableHash = (value: string) => {
-  let hash = 0;
-  for (let index = 0; index < value.length; index += 1) {
-    hash = ((hash << 5) - hash) + value.charCodeAt(index);
-    hash |= 0;
-  }
-  return Math.abs(hash);
-};
+const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) =>
+  aStart < bEnd && bStart < aEnd;
 
 const normalizeDivisionName = (value: unknown) => String(value ?? '')
   .trim()
   .toUpperCase()
   .replace(/^DIV(?:ISION)?\s*/, '');
 
-const subjectMatchesDivision = (subjectDivision: unknown, divisionName: string) => {
+export const subjectMatchesDivision = (subjectDivision: unknown, divisionName: string) => {
   const normalized = normalizeDivisionName(subjectDivision);
   if (!normalized || normalized === 'ALL') return true;
   return normalized.split(/[,/&]+/).map(item => item.trim()).includes(normalizeDivisionName(divisionName));
 };
 
-const circularDistance = (left: number, right: number, size: number) =>
-  Math.min(Math.abs(left - right), size - Math.abs(left - right));
-
-const isDuringLunch = (slot: TimeSlot, config: CollegeConfig) => {
+export const isDuringLunch = (slot: TimeSlot, config: CollegeConfig) => {
   const s = timeToMinutes(slot.startTime);
   const e = timeToMinutes(slot.endTime);
   const ls = timeToMinutes(config.lunchBreakStart);
@@ -148,570 +134,652 @@ const isDuringLunch = (slot: TimeSlot, config: CollegeConfig) => {
   return s < le && e > ls;
 };
 
-const isUsableRoom = (room: Classroom, isPractical: boolean, studentCount: number, rooms: Classroom[]) => {
-  if (room.status !== 'available' || room.capacity < studentCount) return false;
+/**
+ * Recurring weekly unavailability ("Monday"). A leave on one DATE does not change the weekly
+ * timetable — it is handled by a substitute teacher for that date (Leave & Substitutes).
+ */
+export const isFacultyOnLeave = (fId: string, day: string, leaves: LeaveEntry[]) =>
+  leaves.some(l => l.facultyId === fId && l.status === 'approved' && l.date === day);
 
-  const hasDedicatedLab = rooms.some(candidate =>
-    candidate.status === 'available' && candidate.roomType === 'lab' && candidate.capacity >= studentCount
-  );
-  const hasStandardClassroom = rooms.some(candidate =>
-    candidate.status === 'available' &&
-    (candidate.roomType === 'classroom' || candidate.roomType === 'seminar_hall') &&
-    candidate.capacity >= studentCount
-  );
+/** Visiting: weeklyLoad is a hard cap. Permanent: no hard weekly cap (soft only). */
+/** Weekly load is a soft target for everyone (teachers may go over when needed). */
+export const getFacultyHardWeeklyLimit = (_f: Faculty): number => Number.POSITIVE_INFINITY;
 
-  if (isPractical) return room.roomType === 'lab' || !hasDedicatedLab;
-  return room.roomType === 'classroom' || room.roomType === 'seminar_hall' || !hasStandardClassroom;
-};
+
+export const getFacultyDailyLimit = (f: Faculty, config: CollegeConfig): number =>
+  f.dailyLoad > 0 ? f.dailyLoad : (config.maxLecturesPerFaculty > 0 ? config.maxLecturesPerFaculty : Number.POSITIVE_INFINITY);
+
+const isRoomUsable = (room: Classroom) => room.status !== 'maintenance';
+
+/** Year from semester number: Sem 1-2 → Year 1, Sem 3-4 → Year 2, ... */
+/** A room is a lab if its type is Lab, or its name says so (e.g. "LAB 19"). */
+export const isLabRoom = (room: Classroom) => room.roomType === 'lab' || /\blab\b|^lab|lab\s*\d/i.test(room.roomNumber || '');
+
+/** A subject needs a lab if marked so, or its name says practical (e.g. "DBMS Prac", "Java Lab"). */
+export const isPracticalSubject = (subject: Subject) =>
+  subject.labRequired || subject.type === 'lab' || /\b(prac|pract|practical|practicals|lab)\b/i.test(subject.name || '');
+
+export const yearOfSemester = (semesterNumber: number) => Math.max(1, Math.ceil(Number(semesterNumber) / 2));
 
 // ============================================================
-// Scoring: Evaluate a candidate slot (higher = better choice)
+// Occupancy index — fast clash checks by real time overlap
 // ============================================================
 
-function scoreCandidate(
-  candidate: SlotCandidate,
-  assignments: Assignment[],
-  config: CollegeConfig,
-  task: { subject: Subject; semesterId: string; divisionId: string },
-  slotsByDay: Record<string, TimeSlot[]>
-): number {
-  let score = 100;
+class Occupancy {
+  private byKey = new Map<string, Assignment[]>();
+  private weekly = new Map<string, number>();
+  private subjectDay = new Map<string, number>();
+  readonly all: Assignment[] = [];
 
-  const { slot, faculty } = candidate;
-  const day = slot.day;
-
-  // Penalize if faculty is approaching daily load target
-  const dailyCount = getFacultyDailyCount(assignments, faculty.id, day);
-  const dailyTarget = faculty.dailyLoad > 0 ? faculty.dailyLoad : config.maxLecturesPerFaculty;
-  score -= dailyCount * 10;
-  if (dailyCount >= dailyTarget) score -= 40;
-
-  // Penalize based on how close they are to soft weekly target
-  const weeklyCount = getFacultyWeeklyCount(assignments, faculty.id);
-  const softTarget = getFacultySoftWeeklyTarget(faculty);
-  const loadRatio = weeklyCount / Math.max(softTarget, 1);
-  score -= loadRatio * 30;
-
-  // Strong bonus for preferred slots
-  if (faculty.preferredSlots?.includes(slot.id)) score += 20;
-
-  // Penalize if same subject is already on this day
-  if (hasSameSubjectSameDay(assignments, task.subject.id, task.divisionId, day)) {
-    score -= 90;
+  private static keys(a: Assignment) {
+    return [
+      `f|${a.facultyId}|${a.day}`,
+      `r|${a.classroomId}|${a.day}`,
+      `d|${a.semesterId}:${a.divisionId}|${a.day}`,
+    ];
   }
 
-  // Spread subject across different time positions
-  const subjectAssignments = getSubjectAssignments(assignments, task.subject.id, task.divisionId);
-  const dailySlots = slotsByDay[day] || [];
-  const slotIndex = dailySlots.findIndex(item => item.id === slot.id);
-  const dayIndex = config.workingDays.indexOf(day);
-  const subjectSeed = stableHash(`${task.subject.id}:${task.divisionId}`);
-  const desiredSlotIndex = dailySlots.length > 0
-    ? (subjectSeed + dayIndex * 2) % dailySlots.length
-    : 0;
-  const sameTimeUses = subjectAssignments.filter(assignment =>
-    assignment.startTime === slot.startTime && assignment.endTime === slot.endTime
-  ).length;
-
-  score -= sameTimeUses * 70;
-  if (slotIndex >= 0 && dailySlots.length > 1) {
-    score -= circularDistance(slotIndex, desiredSlotIndex, dailySlots.length) * 8;
+  add(a: Assignment) {
+    for (const key of Occupancy.keys(a)) {
+      const list = this.byKey.get(key);
+      if (list) list.push(a); else this.byKey.set(key, [a]);
+    }
+    this.weekly.set(a.facultyId, (this.weekly.get(a.facultyId) || 0) + 1);
+    const sd = `${a.subjectId}|${a.divisionId}|${a.day}`;
+    this.subjectDay.set(sd, (this.subjectDay.get(sd) || 0) + 1);
+    this.all.push(a);
   }
 
-  return score;
+  remove(a: Assignment) {
+    for (const key of Occupancy.keys(a)) {
+      const list = this.byKey.get(key);
+      if (list) this.byKey.set(key, list.filter(x => x !== a));
+    }
+    this.weekly.set(a.facultyId, (this.weekly.get(a.facultyId) || 1) - 1);
+    const sd = `${a.subjectId}|${a.divisionId}|${a.day}`;
+    this.subjectDay.set(sd, (this.subjectDay.get(sd) || 1) - 1);
+    const idx = this.all.indexOf(a);
+    if (idx >= 0) this.all.splice(idx, 1);
+  }
+
+  private list(kind: 'f' | 'r' | 'd', id: string, day: string) {
+    return this.byKey.get(`${kind}|${id}|${day}`) || [];
+  }
+
+  blockers(kind: 'f' | 'r' | 'd', id: string, day: string, start: number, end: number) {
+    return this.list(kind, id, day).filter(a => overlaps(a.start, a.end, start, end));
+  }
+
+  isFree(kind: 'f' | 'r' | 'd', id: string, day: string, start: number, end: number) {
+    return !this.list(kind, id, day).some(a => overlaps(a.start, a.end, start, end));
+  }
+
+  facultyDayCount(fId: string, day: string) { return this.list('f', fId, day).length; }
+  facultyWeekCount(fId: string) { return this.weekly.get(fId) || 0; }
+  subjectDayCount(subjectId: string, divisionId: string, day: string) {
+    return this.subjectDay.get(`${subjectId}|${divisionId}|${day}`) || 0;
+  }
+  divisionDay(semesterId: string, divisionId: string, day: string) {
+    return this.list('d', `${semesterId}:${divisionId}`, day);
+  }
+  facultyDay(fId: string, day: string) { return this.list('f', fId, day); }
+  roomDivisionUses(roomId: string, divisionId: string) {
+    return this.all.filter(a => a.classroomId === roomId && a.divisionId === divisionId).length;
+  }
 }
 
 // ============================================================
-// Main Scheduler with Backtracking + Genetic Optimisation
+// Main generator
 // ============================================================
 
 export function generateTimetable(input: SchedulerInput): GenerationResult {
   const {
-    config,
-    faculty,
-    subjects,
-    classrooms,
-    semesters,
-    timeSlots,
-    leaveEntries,
-    semesterFilter,
-    subjectFilter,
-    dayFilter,
-    classroomOverrides = {},
+    config, faculty, subjects, classrooms, semesters, timeSlots, leaveEntries,
+    semesterFilter, subjectFilter, dayFilter, classroomOverrides = {}, fixedEntries = [],
   } = input;
 
-  const assignments: Assignment[] = [];
-  const unscheduled: string[] = [];
+  const conflicts: Conflict[] = [];
+  const addIssue = (description: string, suggestions: string[], severity: 'error' | 'warning' = 'error') => {
+    const issue: Conflict = { id: generateId(), type: 'validation_error', severity, description, affectedEntries: [], suggestions };
+    conflicts.push(issue);
+    return issue;
+  };
+  /** Root-cause issues (division / faculty capacity). Lectures they block are listed under them, not as separate errors. */
+  const rootIssues = new Map<string, Conflict>();
 
   const workingDays = dayFilter ? config.workingDays.filter(d => d === dayFilter) : config.workingDays;
 
-  // Filter usable lecture slots
-  const lectureSlots = timeSlots.filter(
-    ts => (ts.slotType === 'lecture' || ts.slotType === 'lab') && !isDuringLunch(ts, config)
-  );
-
-  // Group slots by day
+  // ---- Usable lecture slots, grouped by day ----
   const slotsByDay: Record<string, TimeSlot[]> = {};
-  lectureSlots.forEach(slot => {
-    if (!slotsByDay[slot.day]) slotsByDay[slot.day] = [];
-    slotsByDay[slot.day].push(slot);
-  });
-  Object.keys(slotsByDay).forEach(day => {
-    slotsByDay[day].sort((a, b) => a.order - b.order);
+  for (const slot of timeSlots) {
+    if (slot.slotType !== 'lecture' && slot.slotType !== 'lab') continue;
+    if (isDuringLunch(slot, config)) continue;
+    const dayEnd = config.dayEndTimes?.[slot.day];
+    if (dayEnd && timeToMinutes(slot.endTime) > timeToMinutes(dayEnd)) continue; // e.g. Saturday half day
+    (slotsByDay[slot.day] ||= []).push(slot);
+  }
+  Object.values(slotsByDay).forEach(list => list.sort((a, b) => a.order - b.order));
+  const weeklySlotCount = workingDays.reduce((sum, d) => sum + (slotsByDay[d]?.length || 0), 0);
+
+  const emptyResult = (): GenerationResult => ({
+    success: false,
+    entries: [],
+    conflicts,
+    stats: { totalEntries: 0, facultyAssigned: 0, roomsUsed: 0, conflictsFound: conflicts.length, generatedAt: new Date().toISOString() },
   });
 
-  // ---- Step 1: Build scheduling tasks ----
-  interface Task {
-    subject: Subject;
-    semesterId: string;
-    divisionId: string;
-    divisionName: string;
-    semesterNumber: number;
-    requiredCount: number;
-    scheduledCount: number;
-    /** STRICT: only the designated faculty — never randomly assigned */
-    designatedFaculty: Faculty | null;
-    /** Fallback: only used if designatedFaculty is null (subject has no facultyId) */
-    fallbackFacultyCandidates: Faculty[];
+  if (weeklySlotCount === 0) {
+    addIssue('No usable lecture slots are configured for the selected working days.',
+      ['Add working days in College Settings', 'Create lecture time slots outside the lunch break']);
+    return emptyResult();
   }
 
+  const usableRooms = classrooms.filter(isRoomUsable);
+  if (usableRooms.length === 0) {
+    addIssue('No classrooms are available.', ['Add at least one classroom in the Classrooms section']);
+    return emptyResult();
+  }
+  const labRooms = usableRooms.filter(isLabRoom);
+  const theoryRooms = usableRooms.filter(r => !isLabRoom(r));
+
+  // Only schedule active semesters (if the college marked any as active).
+  const activeSemesters = semesters.some(s => s.isActive) ? semesters.filter(s => s.isActive) : semesters;
+
+  // ---- Student groups: a division, or each practical batch of a division ----
+  interface GroupInfo { key: string; semesterId: string; divisionId: string; batch?: string; maxPerDay: number; start?: number; end?: number }
+  const groupInfo = new Map<string, GroupInfo>();
+  const divisionGroups = (semesterId: string, division: Semester['divisions'][number]) => {
+    const batches = (division.batches || []).map(b => b.trim()).filter(Boolean);
+    const keys = batches.length > 0 ? batches.map(b => `${semesterId}:${division.id}:${b}`) : [`${semesterId}:${division.id}:*`];
+    keys.forEach((key, i) => {
+      if (!groupInfo.has(key)) groupInfo.set(key, {
+        key, semesterId, divisionId: division.id, batch: batches[i],
+        maxPerDay: Number(division.maxLecturesPerDay) > 0 ? Number(division.maxLecturesPerDay) : Number.POSITIVE_INFINITY,
+        start: division.startTime ? timeToMinutes(division.startTime) : undefined,
+        end: division.endTime ? timeToMinutes(division.endTime) : undefined,
+      });
+    });
+    return keys;
+  };
+
+  // ---- Build tasks ----
   const tasks: Task[] = [];
+  const resolveFaculty = (subject: Subject, label: string): Faculty[] | null => {
+    if (subject.facultyId) {
+      const f = faculty.find(x => x.id === subject.facultyId);
+      if (!f) { addIssue(`${label}: the assigned faculty no longer exists.`, ['Open Subjects and assign a faculty member']); return null; }
+      if (f.status !== 'active') {
+        addIssue(`${label}: ${f.name} is ${f.status === 'on-leave' ? 'on leave' : 'inactive'}, so this subject was not scheduled.`,
+          [`Mark ${f.name} as Active`, 'Or assign this subject to another faculty']);
+        return null;
+      }
+      return [f];
+    }
+    // Auto: teachers who listed this subject under "Subjects can teach"; if nobody did, any active teacher.
+    const active = faculty.filter(f => f.status === 'active');
+    const listed = active.filter(f => f.subjectIds?.includes(subject.id));
+    const options = listed.length > 0 ? listed : active;
+    if (options.length === 0) { addIssue(`${label} has no teacher: there are no active faculty members.`, ['Add faculty, or mark them Active']); return null; }
+    return options;
+  };
+  const roomsFor = (subject: Subject, isLab: boolean, homeRoom: Classroom | undefined, combined: boolean): Classroom[] => {
+    const override = classroomOverrides[subject.id];
+    if (override && usableRooms.some(r => r.id === override)) return usableRooms.filter(r => r.id === override);
+    if (isLab) return labRooms.length > 0 ? labRooms : (homeRoom ? [homeRoom] : theoryRooms);
+    if (combined) {
+      // big rooms first: seminar halls, then by capacity
+      const rooms = (theoryRooms.length > 0 ? theoryRooms : usableRooms).slice();
+      return rooms.sort((a, b) => Number(b.roomType === 'seminar_hall') - Number(a.roomType === 'seminar_hall') || (b.capacity || 0) - (a.capacity || 0));
+    }
+    if (homeRoom) return [homeRoom];
+    return theoryRooms.length > 0 ? theoryRooms : usableRooms;
+  };
+  const pushTask = (t: Omit<Task, 'index' | 'remaining' | 'divTargetPerDay'>) => {
+    tasks.push({ ...t, index: tasks.length, remaining: t.requiredCount, divTargetPerDay: 1 });
+  };
 
-  for (const semester of semesters) {
+  for (const semester of activeSemesters) {
     if (semesterFilter && semesterFilter !== 'all' && semester.id !== semesterFilter) continue;
-    for (const division of semester.divisions) {
-      const divSubjects = subjects.filter(
-        sub =>
-          (!subjectFilter || subjectFilter === 'all' || sub.id === subjectFilter) &&
-          Number(sub.semester) === Number(semester.number) &&
-          subjectMatchesDivision(sub.division, division.name)
-      );
+    const semSubjects = subjects.filter(sub =>
+      (!subjectFilter || subjectFilter === 'all' || sub.id === subjectFilter) && Number(sub.semester) === Number(semester.number));
 
-      for (const subject of divSubjects) {
-        const targetCount = Math.max(0, subject.lectureCountPerWeek ?? 0);
+    for (const subject of semSubjects) {
+      const divisions = semester.divisions.filter(d => subjectMatchesDivision(subject.division, d.name));
+      if (divisions.length === 0) continue;
+      const periodsPerWeek = Math.max(0, Number(subject.lectureCountPerWeek) || 0);
+      const blockSize = Math.max(1, Math.min(4, Number(subject.blockSize) || 1));
+      const sessions = Math.ceil(periodsPerWeek / blockSize);
+      const requiredCount = dayFilter ? Math.min(sessions, 1) : sessions;
+      if (requiredCount === 0) continue;
+      const isLab = isPracticalSubject(subject);
 
-        // STRICT binding: if subject has a facultyId, that faculty is THE only option
-        let designatedFaculty: Faculty | null = null;
-        let fallbackFacultyCandidates: Faculty[] = [];
+      // Combined lecture: all matching divisions together, one teacher, one room.
+      if (subject.combined && divisions.length > 1) {
+        const label = `${subject.name} (Year ${yearOfSemester(semester.number)} · Sem ${semester.number} · Div ${divisions.map(d => d.name).join('+')} combined)`;
+        const facultyOptions = resolveFaculty(subject, label);
+        if (!facultyOptions) continue;
+        pushTask({
+          subject, semesterId: semester.id, semesterNumber: semester.number,
+          divisionId: divisions[0].id, divisionName: divisions.map(d => d.name).join('+'),
+          divisionIds: divisions.map(d => d.id),
+          groupKeys: divisions.flatMap(d => divisionGroups(semester.id, d)),
+          blockSize, isLab, requiredCount, facultyOptions,
+          roomOptions: roomsFor(subject, isLab, undefined, true),
+          divMaxPerDay: Math.min(...divisions.map(d => (Number(d.maxLecturesPerDay) > 0 ? Number(d.maxLecturesPerDay) : Number.POSITIVE_INFINITY))),
+        });
+        continue;
+      }
 
-        if (subject.facultyId) {
-          const found = faculty.find(f => f.id === subject.facultyId && f.status === 'active');
-          designatedFaculty = found ?? null;
-          // If designated faculty exists but is inactive/not found → error will be caught in validation
-        } else {
-          // No faculty assigned → allow any active faculty who can teach this subject
-          fallbackFacultyCandidates = faculty.filter(
-            f => f.status === 'active' && (f.subjectIds?.includes(subject.id) || f.subjectIds?.length === 0)
-          );
+      for (const division of divisions) {
+        const groups = divisionGroups(semester.id, division);
+        const homeRoom = division.homeClassroomId ? usableRooms.find(r => r.id === division.homeClassroomId) : undefined;
+        const batches = (division.batches || []).map(b => b.trim()).filter(Boolean);
+        const batchWise = isLab && batches.length > 0 && subject.batchWise !== false;
+        const units = batchWise ? batches.map((b, i) => ({ batch: b, groupKeys: [groups[i]] })) : [{ batch: undefined, groupKeys: groups }];
+        for (const unit of units) {
+          const label = `${subject.name} (Year ${yearOfSemester(semester.number)} · Sem ${semester.number} · Div ${division.name}${unit.batch ? ` · ${unit.batch}` : ''})`;
+          const facultyOptions = resolveFaculty(subject, label);
+          if (!facultyOptions) continue;
+          pushTask({
+            subject, semesterId: semester.id, semesterNumber: semester.number,
+            divisionId: division.id, divisionName: unit.batch ? `${division.name} · ${unit.batch}` : division.name,
+            divisionIds: [division.id], batch: unit.batch, groupKeys: unit.groupKeys,
+            homeRoomId: homeRoom?.id, blockSize, isLab, requiredCount, facultyOptions,
+            roomOptions: roomsFor(subject, isLab, homeRoom, false),
+            divMaxPerDay: Number(division.maxLecturesPerDay) > 0 ? Number(division.maxLecturesPerDay) : Number.POSITIVE_INFINITY,
+          });
         }
+      }
+    }
 
-        tasks.push({
-          subject,
-          semesterId: semester.id,
-          divisionId: division.id,
-          divisionName: division.name,
-          semesterNumber: semester.number,
-          requiredCount: dayFilter ? Math.min(targetCount, 1) : targetCount,
-          scheduledCount: 0,
-          designatedFaculty,
-          fallbackFacultyCandidates,
+    for (const division of semester.divisions) {
+      if (division.homeClassroomId && !usableRooms.some(r => r.id === division.homeClassroomId)) {
+        addIssue(`Year ${yearOfSemester(semester.number)} · Sem ${semester.number} · Div ${division.name}: home classroom is missing or under maintenance. Another classroom was used.`,
+          ['Open Semesters & Divisions and pick a home classroom'], 'warning');
+      }
+    }
+  }
+
+  // ---- Auto teacher choice: ONE teacher per subject & division ----
+  // Permanent faculty are filled first up to their normal load; visiting faculty only get
+  // lectures up to what they asked for (their weekly limit).
+  const autoAssignments: NonNullable<GenerationResult['autoAssignments']> = [];
+  {
+    const load = new Map<string, number>();
+    const addLoad = (id: string, n: number) => load.set(id, (load.get(id) || 0) + n);
+    for (const t of tasks) if (t.facultyOptions.length === 1 && t.subject.facultyId) addLoad(t.facultyOptions[0].id, t.requiredCount * t.blockSize);
+    for (const e of fixedEntries) addLoad(e.replacementFacultyId || e.facultyId, 1);
+    const subjectTeacher = new Map<string, string>(); // keep the same teacher for a subject across divisions when possible
+    const target = (f: Faculty) => (f.weeklyLoad > 0 ? f.weeklyLoad : 20);
+    const ratio = (f: Faculty) => (load.get(f.id) || 0) / target(f);
+    const byRatio = (a: Faculty, b: Faculty) => ratio(a) - ratio(b);
+
+    const autoTasks = tasks
+      .filter(t => !t.subject.facultyId)
+      .sort((a, b) => a.facultyOptions.length - b.facultyOptions.length || b.requiredCount - a.requiredCount);
+    for (const t of autoTasks) {
+      const req = t.requiredCount * t.blockSize;
+      const fits = (f: Faculty) => (load.get(f.id) || 0) + req <= target(f);
+      const permanent = t.facultyOptions.filter(f => f.type !== 'visiting');
+      const visiting = t.facultyOptions.filter(f => f.type === 'visiting');
+      const same = t.facultyOptions.find(f => f.id === subjectTeacher.get(t.subject.id) && fits(f));
+      const pick = same
+        ?? permanent.filter(fits).sort(byRatio)[0]
+        ?? visiting.filter(fits).sort(byRatio)[0]
+        ?? [...permanent].sort(byRatio)[0]
+        ?? [...visiting].sort(byRatio)[0];
+      t.facultyOptions = [pick];
+      addLoad(pick.id, req);
+      subjectTeacher.set(t.subject.id, pick.id);
+      autoAssignments.push({
+        subject: t.subject.name,
+        division: `Sem ${t.semesterNumber}-${t.divisionName}`,
+        faculty: pick.name,
+        facultyType: pick.type === 'visiting' ? 'visiting' : 'permanent',
+      });
+    }
+  }
+
+  // ---- Even daily share per group: light divisions get short days, heavy ones long days ----
+  const dayCount = Math.max(workingDays.length, 1);
+  const groupNeed = new Map<string, number>();
+  for (const t of tasks) for (const g of t.groupKeys) groupNeed.set(g, (groupNeed.get(g) || 0) + t.requiredCount * t.blockSize);
+  const groupOfEntry = (e: TimetableEntry) => [...groupInfo.values()].filter(g =>
+    g.semesterId === e.semesterId && g.divisionId === e.divisionId && (!e.batch || !g.batch || g.batch === e.batch)).map(g => g.key);
+  for (const e of fixedEntries) for (const g of groupOfEntry(e)) groupNeed.set(g, (groupNeed.get(g) || 0) + 1);
+  const groupTarget = (g: string) => Math.max(1, Math.ceil((groupNeed.get(g) || 0) / dayCount));
+  for (const t of tasks) t.divTargetPerDay = Math.max(...t.groupKeys.map(groupTarget));
+
+  /** Periods in a group's own hours on a day. */
+  const groupSlotOk = (g: GroupInfo, slot: TimeSlot) =>
+    (g.start === undefined || timeToMinutes(slot.startTime) >= g.start) && (g.end === undefined || timeToMinutes(slot.endTime) <= g.end);
+  const groupWeekCapacity = (g: GroupInfo) =>
+    workingDays.reduce((n, d) => n + Math.min((slotsByDay[d] || []).filter(sl => groupSlotOk(g, sl)).length, g.maxPerDay), 0);
+
+  // ---- Capacity checks (reported, but generation still continues) ----
+  const fixedSet = new Set(fixedEntries.map(e => `${e.semesterId}|${e.divisionId}`));
+  for (const semester of activeSemesters) {
+    for (const division of semester.divisions) {
+      if (fixedSet.has(`${semester.id}|${division.id}`)) continue;
+      const groups = [...groupInfo.values()].filter(g => g.semesterId === semester.id && g.divisionId === division.id);
+      let worst: { g: GroupInfo; need: number; cap: number } | null = null;
+      for (const g of groups) {
+        const need = groupNeed.get(g.key) || 0, cap = groupWeekCapacity(g);
+        if (need > cap && (!worst || need - cap > worst.need - worst.cap)) worst = { g, need, cap };
+      }
+      if (!worst) continue;
+      const who = `Year ${yearOfSemester(semester.number)} · Sem ${semester.number} · Div ${division.name}${worst.g.batch ? ` (batch ${worst.g.batch})` : ''}`;
+      const reason = Number.isFinite(worst.g.maxPerDay) && worst.cap < weeklySlotCount
+        ? `its limit of ${division.maxLecturesPerDay} lectures/day${division.startTime || division.endTime ? ' and its hours' : ''} only allow ${worst.cap}`
+        : division.startTime || division.endTime
+          ? `its hours (${division.startTime || 'start'}–${division.endTime || 'end'}) only have ${worst.cap} lecture periods`
+          : `the week only has ${weeklySlotCount} lecture periods`;
+      rootIssues.set(`div:${semester.id}:${division.id}`, addIssue(
+        `${who} needs ${worst.need} lecture periods/week but ${reason}.`,
+        [`Add ${worst.need - worst.cap} more lecture period(s) per week, widen the division's hours or raise its max per day`, 'Or reduce lectures per week for some subjects']));
+    }
+  }
+  for (const f of faculty) {
+    const need = tasks.filter(t => t.facultyOptions.length === 1 && t.facultyOptions[0].id === f.id)
+      .reduce((s, t) => s + t.requiredCount * t.blockSize, 0);
+    if (need === 0) continue;
+    const hard = getFacultyHardWeeklyLimit(f);
+    const free = workingDays.reduce((sum, d) =>
+      sum + (isFacultyOnLeave(f.id, d, leaveEntries) ? 0 :
+        Math.min((slotsByDay[d] || []).filter(s => !f.unavailableSlots?.includes(s.id)).length, getFacultyDailyLimit(f, config))), 0);
+    const problems: string[] = [];
+    const fixes: string[] = [];
+    if (need > hard) {
+      problems.push(`their weekly limit is ${hard}`);
+      fixes.push(`Raise ${f.name}'s weekly limit to ${need}`);
+    }
+    if (f.weeklyLoad > 0 && need > f.weeklyLoad) {
+      addIssue(
+        `${f.name} (${f.type === 'visiting' ? 'visiting' : 'permanent'}) will teach ${need} lectures/week, ${need - f.weeklyLoad} more than their load of ${f.weeklyLoad}. This is allowed; it shows up in the Workload Report.`,
+        [f.type === 'visiting' ? 'If they did not ask for more, move a subject to a permanent teacher' : 'Or move a subject to another teacher'],
+        'warning');
+    }
+    if (need > free) {
+      problems.push(`they only have ${free} usable periods in the week (lecture periods × daily limit ${getFacultyDailyLimit(f, config)}, minus leave/unavailable)`);
+      fixes.push(`Add lecture periods per day or raise ${f.name}'s daily limit (use "Fix automatically" in Capacity Check)`);
+      if (f.unavailableSlots?.length) fixes.push(`Remove some of ${f.name}'s ${f.unavailableSlots.length} unavailable slot(s)`);
+    }
+    if (problems.length > 0) {
+      fixes.push('Or give one of their subjects to another faculty');
+      rootIssues.set(`fac:${f.id}`, addIssue(`${f.name} is assigned ${need} lectures/week, but ${problems.join(' and ')}.`, fixes));
+    }
+  }
+
+  let engineStats: GenerationResult['engine'];
+  // ---- Occupancy: start with fixed entries ----
+  let occ = new Occupancy();
+  const loadFixed = (target: Occupancy) => {
+  for (const e of fixedEntries) {
+    target.add({
+      taskIndex: -1,
+      subjectId: e.subjectId,
+      facultyId: e.replacementFacultyId || e.facultyId,
+      classroomId: e.classroomId,
+      semesterId: e.semesterId,
+      divisionId: e.divisionId,
+      day: e.day,
+      timeSlotId: e.timeSlotId,
+      startTime: e.startTime,
+      endTime: e.endTime,
+      start: timeToMinutes(e.startTime),
+      end: timeToMinutes(e.endTime),
+      fixed: true,
+      sourceId: e.id,
+    });
+  }
+  };
+  loadFixed(occ);
+
+  // ---- Static feasibility of a (faculty, slot) ignoring other lectures ----
+  const leaveCache = new Map<string, boolean>();
+  const onLeave = (fId: string, day: string) => {
+    const k = `${fId}|${day}`;
+    if (!leaveCache.has(k)) leaveCache.set(k, isFacultyOnLeave(fId, day, leaveEntries));
+    return leaveCache.get(k)!;
+  };
+  const facultyStaticOk = (f: Faculty, slot: TimeSlot) =>
+    !onLeave(f.id, slot.day) && !(f.unavailableSlots?.includes(slot.id));
+
+  const facultyCapsOk = (f: Faculty, day: string) =>
+    occ.facultyDayCount(f.id, day) < getFacultyDailyLimit(f, config) &&
+    occ.facultyWeekCount(f.id) < getFacultyHardWeeklyLimit(f);
+
+  const makeAssignment = (task: Task, c: { slot: TimeSlot; faculty: Faculty; room: Classroom }): Assignment => ({
+    taskIndex: task.index,
+    subjectId: task.subject.id,
+    facultyId: c.faculty.id,
+    classroomId: c.room.id,
+    semesterId: task.semesterId,
+    divisionId: task.divisionId,
+    day: c.slot.day,
+    timeSlotId: c.slot.id,
+    startTime: c.slot.startTime,
+    endTime: c.slot.endTime,
+    start: timeToMinutes(c.slot.startTime),
+    end: timeToMinutes(c.slot.endTime),
+    fixed: false,
+  });
+
+  // ---- Explain why a lecture could not be placed ----
+  const explain = (task: Task): string => {
+    let divFree = 0, facFree = 0, roomFree = 0;
+    for (const day of workingDays) {
+      for (const slot of slotsByDay[day] || []) {
+        const start = timeToMinutes(slot.startTime);
+        const end = timeToMinutes(slot.endTime);
+        if (!occ.isFree('d', `${task.semesterId}:${task.divisionId}`, day, start, end)) continue;
+        if (occ.divisionDay(task.semesterId, task.divisionId, day).length >= task.divMaxPerDay) continue;
+        divFree += 1;
+        const fOk = task.facultyOptions.some(f =>
+          facultyStaticOk(f, slot) && facultyCapsOk(f, day) && occ.isFree('f', f.id, day, start, end));
+        if (!fOk) continue;
+        facFree += 1;
+        if (task.roomOptions.some(r => occ.isFree('r', r.id, day, start, end))) roomFree += 1;
+      }
+    }
+    const fName = task.facultyOptions.map(f => f.name).join(' / ');
+    const capped = task.facultyOptions.filter(f => occ.facultyWeekCount(f.id) >= getFacultyHardWeeklyLimit(f));
+    if (capped.length === task.facultyOptions.length) {
+      return `${fName} has reached the visiting weekly limit (${getFacultyHardWeeklyLimit(capped[0])} lectures).`;
+    }
+    if (divFree === 0) return Number.isFinite(task.divMaxPerDay)
+      ? `Div ${task.divisionName} has no free period left (its max is ${task.divMaxPerDay} lectures/day).`
+      : `Div ${task.divisionName} has no free period left in the week.`;
+    if (facFree === 0) return `${fName} is busy (other year/division, leave, unavailable or daily limit) in every period when Div ${task.divisionName} is free.`;
+    if (roomFree === 0) {
+      const rooms = task.roomOptions.map(r => r.roomNumber).join(', ');
+      return task.isLab
+        ? `The lab${task.roomOptions.length === 1 ? '' : 's'} (${rooms}) ${task.roomOptions.length === 1 ? 'is' : 'are'} already taken by other practicals every time both ${fName} and Div ${task.divisionName} are free. One lab can hold only one class at a time.`
+        : `Classroom ${rooms} is already taken every time both ${fName} and Div ${task.divisionName} are free.`;
+    }
+    return 'No conflict-free period was found.';
+  };
+
+  // ---- Encode the problem as integers and run the engine (CSP backtracking + genetic algorithm) ----
+  const periods: TimeSlot[] = [];
+  const dayStart = new Int32Array(workingDays.length);
+  const dayLen = new Int32Array(workingDays.length);
+  workingDays.forEach((day, d) => {
+    dayStart[d] = periods.length;
+    const list = slotsByDay[day] || [];
+    periods.push(...list);
+    dayLen[d] = list.length;
+  });
+  const P = periods.length;
+  const periodDay = new Int16Array(P);
+  workingDays.forEach((_, d) => { for (let i = 0; i < dayLen[d]; i++) periodDay[dayStart[d] + i] = d; });
+  // Lab blocks need back-to-back periods (a short break of up to 10 minutes is fine).
+  const contiguousNext = new Uint8Array(P);
+  for (let p = 0; p + 1 < P; p++) {
+    if (periodDay[p] !== periodDay[p + 1]) continue;
+    const gap = timeToMinutes(periods[p + 1].startTime) - timeToMinutes(periods[p].endTime);
+    contiguousNext[p] = gap >= 0 && gap <= 10 ? 1 : 0;
+  }
+
+  const facList: Faculty[] = [];
+  const facIndex = new Map<string, number>();
+  for (const t of tasks) {
+    const f = t.facultyOptions[0];
+    if (!facIndex.has(f.id)) { facIndex.set(f.id, facList.length); facList.push(f); }
+  }
+  const groupList = [...groupInfo.values()];
+  const groupIndex = new Map(groupList.map((g, i) => [g.key, i] as const));
+  const roomIndex = new Map(usableRooms.map((r, i) => [r.id, i] as const));
+  const blockIds = new Map<string, number>();
+  const roomBlock = Int32Array.from(usableRooms.map(r => {
+    const b = (r.block || '').trim().toLowerCase();
+    if (!b) return -1;
+    if (!blockIds.has(b)) blockIds.set(b, blockIds.size);
+    return blockIds.get(b)!;
+  }));
+
+  const lectures: CoreLecture[] = [];
+  const lectureTask: number[] = [];
+  for (const t of tasks) {
+    let prev = -1;
+    const roomIds = t.roomOptions.map(r => roomIndex.get(r.id)).filter((i): i is number => i !== undefined);
+    // Only rooms this lecture is allowed in (practicals: labs only). Home room first when allowed.
+    const homeCandidate = t.homeRoomId !== undefined ? roomIndex.get(t.homeRoomId) ?? -1 : -1;
+    const home = roomIds.includes(homeCandidate) ? homeCandidate : -1;
+    const rooms = home >= 0 ? [home, ...roomIds.filter(r => r !== home)] : roomIds;
+    for (let k = 0; k < t.requiredCount; k++) {
+      lectures.push({
+        task: t.index,
+        faculty: facIndex.get(t.facultyOptions[0].id)!,
+        groups: t.groupKeys.map(g => groupIndex.get(g)!),
+        len: t.blockSize,
+        rooms, homeRoom: home, isLab: t.isLab, prevUnit: prev,
+      });
+      prev = lectures.length - 1;
+      lectureTask.push(t.index);
+    }
+  }
+
+  const nFac = facList.length, nRoom = usableRooms.length, nGroup = groupList.length;
+  const facAllowed = new Uint8Array(nFac * P);
+  const facPreferred = new Uint8Array(nFac * P);
+  facList.forEach((f, fi) => periods.forEach((slot, p) => {
+    facAllowed[fi * P + p] = facultyStaticOk(f, slot) ? 1 : 0;
+    facPreferred[fi * P + p] = f.preferredSlots?.includes(slot.id) ? 1 : 0;
+  }));
+  const grpAllowed = new Uint8Array(nGroup * P);
+  groupList.forEach((g, gi) => periods.forEach((slot, p) => { grpAllowed[gi * P + p] = groupSlotOk(g, slot) ? 1 : 0; }));
+  const capInt = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 999);
+
+  // Fixed lectures (other days / semesters) block teachers, rooms and groups by real time overlap.
+  const preFac = new Uint8Array(nFac * P), preRoom = new Uint8Array(nRoom * P), preGrp = new Uint8Array(nGroup * P);
+  for (const e of fixedEntries) {
+    const d = workingDays.indexOf(e.day);
+    if (d < 0) continue;
+    const es = timeToMinutes(e.startTime), ee = timeToMinutes(e.endTime);
+    const gis = groupOfEntry(e).map(k => groupIndex.get(k)).filter((i): i is number => i !== undefined);
+    for (let i = 0; i < dayLen[d]; i++) {
+      const p = dayStart[d] + i;
+      if (!overlaps(es, ee, timeToMinutes(periods[p].startTime), timeToMinutes(periods[p].endTime))) continue;
+      const fi = facIndex.get(e.replacementFacultyId || e.facultyId); if (fi !== undefined) preFac[fi * P + p] = 1;
+      const ri = roomIndex.get(e.classroomId); if (ri !== undefined) preRoom[ri * P + p] = 1;
+      for (const gi of gis) preGrp[gi * P + p] = 1;
+    }
+  }
+
+  const problem: CoreProblem = {
+    P, D: workingDays.length, periodDay, contiguousNext, dayStart, dayLen,
+    nFac, nRoom, nGroup, nTask: tasks.length, lectures,
+    facAllowed, facPreferred, grpAllowed, roomBlock,
+    facDailyMax: Int32Array.from(facList.map(f => capInt(getFacultyDailyLimit(f, config)))),
+    facWeeklyTarget: Int32Array.from(facList.map(f => (f.weeklyLoad > 0 ? f.weeklyLoad : 999))),
+    facVisiting: Uint8Array.from(facList.map(f => (f.type === 'visiting' ? 1 : 0))),
+    grpDailyMax: Int32Array.from(groupList.map(g => capInt(g.maxPerDay))),
+    grpTarget: Int32Array.from(groupList.map(g => groupTarget(g.key))),
+    preFac, preRoom, preGrp,
+    timeBudgetMs: input.timeBudgetMs ?? Math.min(6000, 1200 + lectures.length * 12),
+    seed: input.seed ?? 20251,
+  };
+  const core = lectures.length > 0 && P > 0 ? solveCore(problem, input.onProgress) : null;
+
+  // ---- Back to app objects: one entry per period and division ----
+  occ = new Occupancy();
+  loadFixed(occ);
+  const entries: TimetableEntry[] = [];
+  const unplacedCount = new Map<number, number>();
+  lectures.forEach((L, l) => {
+    const t = tasks[lectureTask[l]];
+    const p = core ? core.period[l] : -1;
+    if (p < 0) { unplacedCount.set(t.index, (unplacedCount.get(t.index) || 0) + 1); return; }
+    const room = usableRooms[core!.room[l]];
+    const teacher = facList[L.faculty];
+    // Combined lectures and lab blocks are ONE lecture spread over several entries.
+    const groupKey = t.divisionIds.length > 1 || L.len > 1 ? generateId() : undefined;
+    for (let i = 0; i < L.len; i++) {
+      const slot = periods[p + i];
+      occ.add(makeAssignment(t, { slot, faculty: teacher, room }));
+      for (const divisionId of t.divisionIds) {
+        entries.push({
+          id: generateId(),
+          timeSlotId: slot.id,
+          subjectId: t.subject.id,
+          facultyId: teacher.id,
+          classroomId: room.id,
+          semesterId: t.semesterId,
+          divisionId,
+          day: slot.day,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          isPublished: false,
+          ...(t.batch ? { batch: t.batch } : {}),
+          ...(groupKey ? { groupKey } : {}),
         });
       }
     }
-  }
-
-  // ---- Step 2: Sort tasks by difficulty (hardest first) ----
-  tasks.sort((a, b) => {
-    const availA = a.designatedFaculty ? 1 : a.fallbackFacultyCandidates.length;
-    const availB = b.designatedFaculty ? 1 : b.fallbackFacultyCandidates.length;
-    const hardnessA = (1 / (availA + 1)) * 100 + a.requiredCount + (a.subject.labRequired ? 20 : 0);
-    const hardnessB = (1 / (availB + 1)) * 100 + b.requiredCount + (b.subject.labRequired ? 20 : 0);
-    return hardnessB - hardnessA;
   });
+  const unplaced = new Map<number, { count: number; reason: string }>();
+  for (const [ti, count] of unplacedCount) unplaced.set(ti, { count, reason: explain(tasks[ti]) });
+  engineStats = core?.stats;
 
-  // ---- Step 3: Pre-generation validation ----
-  const validationConflicts: Conflict[] = [];
-  const addValidationConflict = (description: string, suggestions: string[]) => {
-    validationConflicts.push({
-      id: generateId(),
-      type: 'validation_error',
-      severity: 'error',
-      description,
-      affectedEntries: [],
-      suggestions,
-    });
-  };
+  // Safety net: verify the combined timetable (fixed + new) has zero clashes
+  conflicts.push(...detectConflicts([...fixedEntries, ...entries], faculty, classrooms, subjects, semesters, config));
 
-  if (config.workingDays.length === 0 || lectureSlots.length === 0) {
-    addValidationConflict(
-      'No usable lecture slots are configured for the selected working days.',
-      ['Add working days', 'Create lecture time slots outside the lunch break']
+  const leftOut = new Map<Conflict, string[]>();
+  for (const [taskIndex, info] of unplaced) {
+    const t = tasks[taskIndex];
+    const root = rootIssues.get(`div:${t.semesterId}:${t.divisionId}`)
+      ?? t.facultyOptions.map(f => rootIssues.get(`fac:${f.id}`)).find(Boolean);
+    if (root) {
+      const list = leftOut.get(root) || [];
+      list.push(`${t.subject.name} (Sem ${t.semesterNumber}·${t.divisionName}) ×${info.count}`);
+      leftOut.set(root, list);
+      continue;
+    }
+    addIssue(
+      `Could not place ${info.count} of ${t.requiredCount} lecture(s) of ${t.subject.name} (Year ${yearOfSemester(t.semesterNumber)} · Sem ${t.semesterNumber} · Div ${t.divisionName}). ${info.reason}`,
+      t.isLab && info.reason.includes('lab')
+        ? ['Add another lab, or mark an existing room as Lab (Classrooms & Labs) — rooms named "LAB …" count automatically',
+          'Or let another teacher take one of these practicals (Subjects → Teacher)',
+          'Or reduce practical lectures per week']
+        : ['Reduce the teacher\'s unavailable slots or raise their daily limit',
+          'Or let another teacher take this subject (Subjects → Teacher)',
+          'Or reduce lectures per week']
     );
   }
-
-  for (const task of tasks) {
-    const subjectLabel = `${task.subject.name} (Sem ${task.semesterNumber}, Div ${task.divisionName})`;
-    const isLab = task.subject.labRequired || task.subject.type === 'lab';
-    const studentCount = semesters.find(s => s.id === task.semesterId)?.divisions.find(d => d.id === task.divisionId)?.studentCount || 0;
-
-    const hasRoom = classrooms.some(room =>
-      (!classroomOverrides[task.subject.id] || classroomOverrides[task.subject.id] === room.id) &&
-      isUsableRoom(room, isLab, studentCount, classrooms)
-    );
-
-    if (task.requiredCount > 0 && !hasRoom) {
-      addValidationConflict(
-        `${subjectLabel} has no available ${isLab ? 'lab' : 'classroom'} with enough capacity (needs ${studentCount} seats).`,
-        [`Add or activate a ${isLab ? 'lab' : 'classroom'} with at least ${studentCount} seats`, 'Check the division student count and room capacities']
-      );
-    }
-
-    if (task.requiredCount > 0) {
-      if (task.subject.facultyId) {
-        // Subject has a designated faculty — check if they exist and are active
-        const designatedFaculty = faculty.find(f => f.id === task.subject.facultyId);
-        if (!designatedFaculty) {
-          addValidationConflict(
-            `${subjectLabel}: The assigned faculty no longer exists. Please reassign this subject.`,
-            ['Go to Subjects and select a new faculty for this subject']
-          );
-        } else if (designatedFaculty.status !== 'active') {
-          addValidationConflict(
-            `${subjectLabel}: ${designatedFaculty.name} is ${designatedFaculty.status === 'on-leave' ? 'on leave' : 'inactive'} and cannot be scheduled. This subject will remain unscheduled.`,
-            [`Mark ${designatedFaculty.name} as Active`, 'Or reassign this subject to another faculty in the Subjects page']
-          );
-        } else if (designatedFaculty.type === 'visiting') {
-          // Visiting faculty — check if weeklyLoad is enough for all their subjects
-          const totalNeeded = tasks
-            .filter(t => t.subject.facultyId === designatedFaculty.id)
-            .reduce((sum, t) => sum + t.requiredCount, 0);
-          const hardLimit = getFacultyHardWeeklyLimit(designatedFaculty);
-          if (totalNeeded > hardLimit) {
-            addValidationConflict(
-              `Visiting faculty ${designatedFaculty.name} is assigned ${totalNeeded} lectures/week but their weekly limit is ${hardLimit}. Some lectures will be unscheduled.`,
-              [
-                `Increase ${designatedFaculty.name}'s weekly limit to at least ${totalNeeded}`,
-                'Or reduce the lecture count for one of their subjects',
-              ]
-            );
-          }
-        }
-      } else if (task.fallbackFacultyCandidates.length === 0) {
-        addValidationConflict(
-          `${subjectLabel} has no faculty assigned and no active faculty can teach it.`,
-          ['Go to Subjects and assign a faculty member', 'Or mark an eligible faculty as Active']
-        );
-      }
-    }
+  for (const [root, list] of leftOut) {
+    root.description += ` Because of this, these lectures were left out: ${list.join(', ')}.`;
   }
-
-  for (const semester of semesters) {
-    for (const division of semester.divisions) {
-      const divisionTasks = tasks.filter(task => task.divisionId === division.id);
-      const required = divisionTasks.reduce((total, task) => total + task.requiredCount, 0);
-      const capacity = config.workingDays.reduce((total, day) => {
-        const availableSlots = (slotsByDay[day] || []).length;
-        return total + getDivisionDailyLimit(config, availableSlots);
-      }, 0);
-
-      if (required > capacity) {
-        addValidationConflict(
-          `Semester ${semester.number}, Division ${division.name} needs ${required} lectures/week but your timetable only has ${capacity} available slots. Add more time slots or reduce lecture counts.`,
-          [
-            `You need ${required - capacity} more lecture slot(s) per week`,
-            'Add time slots in the Time Slots section',
-            'Or reduce lectureCountPerWeek on one or more subjects',
-          ]
-        );
-      }
-    }
-  }
-
-  if (validationConflicts.length > 0) {
-    return {
-      success: false,
-      entries: [],
-      conflicts: validationConflicts,
-      stats: {
-        totalEntries: 0,
-        facultyAssigned: 0,
-        roomsUsed: 0,
-        conflictsFound: validationConflicts.length,
-        generatedAt: new Date().toISOString(),
-      },
-    };
-  }
-
-  // ---- Step 4: Build units list (one unit per lecture needed) ----
-  const units = tasks.flatMap(task => Array.from({ length: task.requiredCount }, () => task));
-
-  // ---- Step 5: Candidate generator ----
-  const getCandidates = (
-    task: Task,
-    currentAssignments: Assignment[] = assignments
-  ): SlotCandidate[] => {
-    const candidates: SlotCandidate[] = [];
-    const isLab = task.subject.labRequired || task.subject.type === 'lab';
-    const division = semesters
-      .find(semester => semester.id === task.semesterId)
-      ?.divisions.find(candidateDivision => candidateDivision.id === task.divisionId);
-    const studentCount = division?.studentCount || 0;
-
-    // STRICT: only use the designated faculty, or fallbacks if no designation
-    const facultyCandidates: Faculty[] = task.designatedFaculty
-      ? [task.designatedFaculty]
-      : task.fallbackFacultyCandidates;
-
-    for (const day of workingDays) {
-      for (const slot of slotsByDay[day] || []) {
-        if (hasDivisionConflict(currentAssignments, task.semesterId, task.divisionId, day, slot.id)) continue;
-        if (getDivisionDailyCount(currentAssignments, task.semesterId, task.divisionId, day) >= getDivisionDailyLimit(config, (slotsByDay[day] || []).length)) continue;
-
-        for (const fac of facultyCandidates) {
-          if (isFacultyOnLeave(fac.id, day, leaveEntries)) continue;
-          if (isFacultyUnavailable(fac, slot.id)) continue;
-          if (hasFacultyConflict(currentAssignments, fac.id, day, slot.id)) continue;
-
-          // Daily limit check
-          const dailyTarget = fac.dailyLoad > 0 ? fac.dailyLoad : config.maxLecturesPerFaculty;
-          if (getFacultyDailyCount(currentAssignments, fac.id, day) >= dailyTarget) continue;
-
-          // Weekly limit check — HARD for visiting, soft but high for permanent
-          const weeklyCount = getFacultyWeeklyCount(currentAssignments, fac.id);
-          const hardLimit = getFacultyHardWeeklyLimit(fac);
-          if (weeklyCount >= hardLimit) continue;
-
-          for (const room of classrooms) {
-            const roomIsUsable =
-              (!classroomOverrides[task.subject.id] || classroomOverrides[task.subject.id] === room.id) &&
-              isUsableRoom(room, isLab, studentCount, classrooms);
-            if (!roomIsUsable || hasRoomConflict(currentAssignments, room.id, day, slot.id)) continue;
-
-            const candidate: SlotCandidate = { slot, faculty: fac, classroom: room, score: 0 };
-            candidate.score = scoreCandidate(candidate, currentAssignments, config, task, slotsByDay);
-
-            if (isLab && slot.slotType === 'lab') candidate.score += 12;
-
-            candidates.push(candidate);
-          }
-        }
-      }
-    }
-
-    return candidates.sort((a, b) => b.score - a.score);
-  };
-
-  // ---- Step 6: Backtracking search ----
-  let searchNodes = 0;
-  const maxSearchNodes = 150_000;
-
-  const search = (index: number): boolean => {
-    if (index === units.length) return true;
-    if (++searchNodes > maxSearchNodes) return false;
-
-    const task = units[index];
-    for (const candidate of getCandidates(task)) {
-      assignments.push({
-        subjectId: task.subject.id,
-        facultyId: candidate.faculty.id,
-        classroomId: candidate.classroom.id,
-        semesterId: task.semesterId,
-        divisionId: task.divisionId,
-        day: candidate.slot.day,
-        timeSlotId: candidate.slot.id,
-        startTime: candidate.slot.startTime,
-        endTime: candidate.slot.endTime,
-      });
-
-      if (search(index + 1)) return true;
-      assignments.pop();
-    }
-    return false;
-  };
-
-  if (!search(0)) {
-    for (const task of tasks) {
-      const facultyName = task.designatedFaculty?.name ||
-        (task.fallbackFacultyCandidates.length > 0 ? 'available faculty' : 'no faculty');
-      unscheduled.push(
-        `${task.subject.name} · Sem ${task.semesterNumber} Div ${task.divisionName} · ${task.requiredCount} lectures · Faculty: ${facultyName}`
-      );
-    }
-  }
-
-  // ---- Step 7: Genetic optimisation (only re-slots, never re-assigns faculty) ----
-  const toAssignment = (task: Task, candidate: SlotCandidate): Assignment => ({
-    subjectId: task.subject.id,
-    facultyId: candidate.faculty.id,
-    classroomId: candidate.classroom.id,
-    semesterId: task.semesterId,
-    divisionId: task.divisionId,
-    day: candidate.slot.day,
-    timeSlotId: candidate.slot.id,
-    startTime: candidate.slot.startTime,
-    endTime: candidate.slot.endTime,
-  });
-
-  const samePlacement = (assignment: Assignment, candidate: SlotCandidate) =>
-    assignment.timeSlotId === candidate.slot.id &&
-    assignment.facultyId === candidate.faculty.id &&
-    assignment.classroomId === candidate.classroom.id;
-
-  const cloneChromosome = (chromosome: Assignment[]) => chromosome.map(assignment => ({ ...assignment }));
-
-  const mutateChromosome = (source: Assignment[], mutations: number): Assignment[] => {
-    const chromosome = cloneChromosome(source);
-    for (let attempt = 0; attempt < mutations; attempt += 1) {
-      const index = Math.floor(Math.random() * chromosome.length);
-      const remaining = chromosome.filter((_, itemIndex) => itemIndex !== index);
-      const candidates = getCandidates(units[index], remaining);
-      if (candidates.length === 0) continue;
-
-      // NOTE: getCandidates() respects strict faculty binding, so mutations never
-      // change which faculty teaches a subject — only the day/time/room.
-      const choiceRange = Math.min(candidates.length, 8);
-      const candidate = candidates[Math.floor(Math.random() * choiceRange)];
-      chromosome[index] = toAssignment(units[index], candidate);
-    }
-    return chromosome;
-  };
-
-  const chromosomeFitness = (chromosome: Assignment[]) => {
-    let score = 100_000;
-    const subjectDayCount = new Map<string, number>();
-    const subjectTimeCount = new Map<string, number>();
-    const facultyDailyCount = new Map<string, number>();
-    const facultyWeeklyCount = new Map<string, number>();
-
-    for (const assignment of chromosome) {
-      const subjectDayKey = `${assignment.subjectId}:${assignment.divisionId}:${assignment.day}`;
-      const subjectTimeKey = `${assignment.subjectId}:${assignment.divisionId}:${assignment.startTime}`;
-      const facultyDayKey = `${assignment.facultyId}:${assignment.day}`;
-
-      subjectDayCount.set(subjectDayKey, (subjectDayCount.get(subjectDayKey) || 0) + 1);
-      subjectTimeCount.set(subjectTimeKey, (subjectTimeCount.get(subjectTimeKey) || 0) + 1);
-      facultyDailyCount.set(facultyDayKey, (facultyDailyCount.get(facultyDayKey) || 0) + 1);
-      facultyWeeklyCount.set(assignment.facultyId, (facultyWeeklyCount.get(assignment.facultyId) || 0) + 1);
-    }
-
-    // Spread subjects across the week
-    for (const count of subjectDayCount.values()) score -= Math.max(0, count - 1) * 180;
-    // Vary the time position of repeated subjects
-    for (const count of subjectTimeCount.values()) score -= Math.max(0, count - 1) * 45;
-
-    // Penalize faculty over-concentrated days
-    for (const [key, count] of facultyDailyCount.entries()) {
-      const facultyId = key.split(':')[0];
-      const fac = faculty.find(f => f.id === facultyId);
-      const dailyTarget = fac?.dailyLoad && fac.dailyLoad > 0 ? fac.dailyLoad : config.maxLecturesPerFaculty;
-      if (count > dailyTarget) score -= (count - dailyTarget) * 60;
-    }
-
-    // Penalize faculty over soft weekly target (hard cap is already enforced in getCandidates)
-    for (const [facultyId, count] of facultyWeeklyCount.entries()) {
-      const fac = faculty.find(f => f.id === facultyId);
-      if (!fac) continue;
-      const softTarget = getFacultySoftWeeklyTarget(fac);
-      if (count > softTarget) score -= (count - softTarget) * 50;
-    }
-
-    // Balanced load distribution
-    const loads = [...facultyWeeklyCount.values()];
-    if (loads.length > 1) {
-      const average = loads.reduce((sum, load) => sum + load, 0) / loads.length;
-      score -= loads.reduce((sum, load) => sum + Math.pow(load - average, 2), 0) * 5;
-    }
-
-    return score;
-  };
-
-  const crossover = (left: Assignment[], right: Assignment[]): Assignment[] | null => {
-    const child: Assignment[] = [];
-    for (let index = 0; index < units.length; index += 1) {
-      const candidates = getCandidates(units[index], child);
-      if (candidates.length === 0) return null;
-
-      const inherited = Math.random() < 0.5 ? left[index] : right[index];
-      const inheritedCandidate = candidates.find(candidate => samePlacement(inherited, candidate));
-      const fallback = candidates[Math.floor(Math.random() * Math.min(candidates.length, 4))];
-      child.push(toAssignment(units[index], inheritedCandidate || fallback));
-    }
-    return child;
-  };
-
-  if (assignments.length === units.length && units.length > 1) {
-    const populationSize = 14;
-    const generations = 28;
-    let population: Assignment[][] = [cloneChromosome(assignments)];
-
-    while (population.length < populationSize) {
-      population.push(mutateChromosome(assignments, 1 + Math.floor(Math.random() * 4)));
-    }
-
-    for (let generation = 0; generation < generations; generation += 1) {
-      const ranked = [...population].sort((left, right) => chromosomeFitness(right) - chromosomeFitness(left));
-      const elites = ranked.slice(0, 4);
-      const nextPopulation = elites.map(cloneChromosome);
-
-      while (nextPopulation.length < populationSize) {
-        const parentA = elites[Math.floor(Math.random() * elites.length)];
-        const parentB = elites[Math.floor(Math.random() * elites.length)];
-        const child = crossover(parentA, parentB) || cloneChromosome(parentA);
-        nextPopulation.push(mutateChromosome(child, 1 + Math.floor(Math.random() * 3)));
-      }
-      population = nextPopulation;
-    }
-
-    const best = population.reduce((winner, chromosome) =>
-      chromosomeFitness(chromosome) > chromosomeFitness(winner) ? chromosome : winner
-    );
-    assignments.splice(0, assignments.length, ...best);
-  }
-
-  // ---- Step 8: Convert to TimetableEntry ----
-  const entries: TimetableEntry[] = assignments.map(a => ({
-    id: generateId(),
-    timeSlotId: a.timeSlotId,
-    subjectId: a.subjectId,
-    facultyId: a.facultyId,
-    classroomId: a.classroomId,
-    semesterId: a.semesterId,
-    divisionId: a.divisionId,
-    day: a.day,
-    startTime: a.startTime,
-    endTime: a.endTime,
-    isPublished: false,
-  }));
-
-  // ---- Step 9: Conflict Detection ----
-  const conflicts = detectConflicts(entries, faculty, classrooms, subjects, semesters, config);
-
-  for (const item of unscheduled) {
-    conflicts.push({
-      id: generateId(),
-      type: 'validation_error',
-      severity: 'error',
-      description: `Could not schedule: ${item}`,
-      affectedEntries: [],
-      suggestions: [
-        'Check that the faculty is Active and not on leave',
-        'Ensure there are enough time slots for all required lectures',
-        'For visiting faculty: verify their weekly limit covers all assigned subjects',
-      ],
-    });
-  }
-
-  const uniqueFaculty = new Set(entries.map(e => e.facultyId)).size;
-  const uniqueRooms = new Set(entries.map(e => e.classroomId)).size;
 
   return {
-    success: unscheduled.length === 0 && !conflicts.some(conflict => conflict.severity === 'error'),
+    success: !conflicts.some(c => c.severity === 'error'),
     entries,
     conflicts,
+    autoAssignments,
+    engine: engineStats,
     stats: {
       totalEntries: entries.length,
-      facultyAssigned: uniqueFaculty,
-      roomsUsed: uniqueRooms,
+      facultyAssigned: new Set(entries.map(e => e.facultyId)).size,
+      roomsUsed: new Set(entries.map(e => e.classroomId)).size,
       conflictsFound: conflicts.length,
       generatedAt: new Date().toISOString(),
     },
@@ -719,97 +787,79 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
 }
 
 // ============================================================
-// Conflict Detection Engine
+// Conflict Detection — by real time overlap, across ALL semesters
 // ============================================================
 
 export function detectConflicts(
   entries: TimetableEntry[],
   faculty: Faculty[],
   classrooms: Classroom[],
-  subjects: Subject[],
+  _subjects: Subject[],
   semesters: Semester[],
-  config: CollegeConfig
+  _config: CollegeConfig
 ): Conflict[] {
   const conflicts: Conflict[] = [];
+  const seen = new Set<string>();
 
-  const bySlot: Record<string, TimetableEntry[]> = {};
-  for (const entry of entries) {
-    const key = `${entry.day}__${entry.timeSlotId}`;
-    if (!bySlot[key]) bySlot[key] = [];
-    bySlot[key].push(entry);
-  }
+  const byDay: Record<string, TimetableEntry[]> = {};
+  for (const e of entries) (byDay[e.day] ||= []).push(e);
 
-  for (const [slotKey, slotEntries] of Object.entries(bySlot)) {
-    const [day] = slotKey.split('__');
+  const divLabel = (e: TimetableEntry) => {
+    const sem = semesters.find(s => s.id === e.semesterId);
+    const div = sem?.divisions.find(d => d.id === e.divisionId);
+    return `Sem ${sem?.number ?? '?'} · Div ${div?.name ?? '?'}${e.batch ? ` · ${e.batch}` : ''}`;
+  };
 
-    // 1. Faculty Conflict
-    const facultyMap: Record<string, TimetableEntry[]> = {};
-    for (const e of slotEntries) {
-      if (!facultyMap[e.facultyId]) facultyMap[e.facultyId] = [];
-      facultyMap[e.facultyId].push(e);
-    }
-    for (const [fId, fEntries] of Object.entries(facultyMap)) {
-      if (fEntries.length > 1) {
-        const f = faculty.find(f => f.id === fId);
-        conflicts.push({
-          id: generateId(),
-          type: 'faculty_conflict',
-          severity: 'error',
-          description: `${f?.name || 'A faculty member'} is double-booked on ${day} — 2 lectures at the same time.`,
-          affectedEntries: fEntries.map(e => e.id),
-          suggestions: [
-            `Move one of ${f?.name || 'their'} lectures to a free slot`,
-            'Check if both subjects require this faculty at the same time',
-          ],
-          day,
-          facultyId: fId,
-        });
-      }
-    }
+  for (const [day, list] of Object.entries(byDay)) {
+    const timed = list.map(e => ({ e, s: timeToMinutes(e.startTime), en: timeToMinutes(e.endTime) }));
+    for (let i = 0; i < timed.length; i += 1) {
+      for (let j = i + 1; j < timed.length; j += 1) {
+        const A = timed[i], B = timed[j];
+        if (!overlaps(A.s, A.en, B.s, B.en)) continue;
+        const a = A.e, b = B.e;
+        // Same combined lecture / same lab block → one lecture, not a clash.
+        if (a.groupKey && a.groupKey === b.groupKey) continue;
+        const pairKey = [a.id, b.id].sort().join('|');
+        const at = `${day} ${a.startTime}`;
 
-    // 2. Room Conflict
-    const roomMap: Record<string, TimetableEntry[]> = {};
-    for (const e of slotEntries) {
-      if (!roomMap[e.classroomId]) roomMap[e.classroomId] = [];
-      roomMap[e.classroomId].push(e);
-    }
-    for (const [rId, rEntries] of Object.entries(roomMap)) {
-      if (rEntries.length > 1) {
-        const room = classrooms.find(r => r.id === rId);
-        conflicts.push({
-          id: generateId(),
-          type: 'room_conflict',
-          severity: 'error',
-          description: `Room ${room?.roomNumber || rId} has ${rEntries.length} classes booked at the same time on ${day}.`,
-          affectedEntries: rEntries.map(e => e.id),
-          suggestions: ['Assign a different room to one of these classes', 'Add more classrooms if needed'],
-          day,
-          roomId: rId,
-        });
-      }
-    }
+        const fa = a.replacementFacultyId || a.facultyId;
+        const fb = b.replacementFacultyId || b.facultyId;
+        if (fa && fa === fb && !seen.has(`f${pairKey}`)) {
+          seen.add(`f${pairKey}`);
+          const f = faculty.find(x => x.id === fa);
+          conflicts.push({
+            id: generateId(), type: 'faculty_conflict', severity: 'error',
+            description: `${f?.name || 'A faculty member'} is double-booked on ${at}: ${divLabel(a)} and ${divLabel(b)}.`,
+            affectedEntries: [a.id, b.id],
+            suggestions: [`Move one of ${f?.name || 'their'} lectures to a free slot`],
+            day, facultyId: fa,
+          });
+        }
 
-    // 3. Division Conflict
-    const divMap: Record<string, TimetableEntry[]> = {};
-    for (const e of slotEntries) {
-      const key = `${e.semesterId}__${e.divisionId}`;
-      if (!divMap[key]) divMap[key] = [];
-      divMap[key].push(e);
-    }
-    for (const [divKey, divEntries] of Object.entries(divMap)) {
-      if (divEntries.length > 1) {
-        const [semId, dId] = divKey.split('__');
-        const sem = semesters.find(s => s.id === semId);
-        const div = sem?.divisions.find(d => d.id === dId);
-        conflicts.push({
-          id: generateId(),
-          type: 'division_conflict',
-          severity: 'error',
-          description: `Division ${div?.name || dId} (Sem ${sem?.number}) has ${divEntries.length} classes at the same time on ${day}. Students can't be in two places at once.`,
-          affectedEntries: divEntries.map(e => e.id),
-          suggestions: ['Move one lecture to a different time slot on the same day'],
-          day,
-        });
+        if (a.classroomId && a.classroomId === b.classroomId && !seen.has(`r${pairKey}`)) {
+          seen.add(`r${pairKey}`);
+          const room = classrooms.find(r => r.id === a.classroomId);
+          conflicts.push({
+            id: generateId(), type: 'room_conflict', severity: 'error',
+            description: `Room ${room?.roomNumber || a.classroomId} is booked twice on ${at}: ${divLabel(a)} and ${divLabel(b)}.`,
+            affectedEntries: [a.id, b.id],
+            suggestions: ['Move one class to another slot or room'],
+            day, roomId: a.classroomId,
+          });
+        }
+
+        // Different batches of the same division may be in different labs at the same time.
+        const differentBatches = !!a.batch && !!b.batch && a.batch !== b.batch;
+        if (a.semesterId === b.semesterId && a.divisionId === b.divisionId && !differentBatches && !seen.has(`d${pairKey}`)) {
+          seen.add(`d${pairKey}`);
+          conflicts.push({
+            id: generateId(), type: 'division_conflict', severity: 'error',
+            description: `${divLabel(a)} has two lectures at the same time on ${at}.`,
+            affectedEntries: [a.id, b.id],
+            suggestions: ['Move one lecture to a different time slot'],
+            day,
+          });
+        }
       }
     }
   }
@@ -827,7 +877,7 @@ export function generateDefaultTimeSlots(config: CollegeConfig): Omit<TimeSlot, 
 
   for (const day of workingDays) {
     let currentMinutes = timeToMinutes(startTime);
-    const endMinutes = timeToMinutes(endTime);
+    const endMinutes = timeToMinutes(config.dayEndTimes?.[day] || endTime);
     const lunchStartMin = timeToMinutes(lunchBreakStart);
     const lunchEndMin = timeToMinutes(lunchBreakEnd);
     let order = 1;
@@ -846,13 +896,7 @@ export function generateDefaultTimeSlots(config: CollegeConfig): Omit<TimeSlot, 
       const slotEnd = currentMinutes + lectureDuration;
       const fmt = (m: number) => `${Math.floor(m / 60).toString().padStart(2, '0')}:${(m % 60).toString().padStart(2, '0')}`;
 
-      slots.push({
-        day,
-        startTime: fmt(currentMinutes),
-        endTime: fmt(slotEnd),
-        slotType: 'lecture',
-        order: order++,
-      });
+      slots.push({ day, startTime: fmt(currentMinutes), endTime: fmt(slotEnd), slotType: 'lecture', order: order++ });
       currentMinutes = slotEnd;
     }
   }

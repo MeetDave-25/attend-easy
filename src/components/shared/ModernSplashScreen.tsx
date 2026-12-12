@@ -185,17 +185,17 @@ const ModernSplashScreen = ({ onComplete }: ModernSplashScreenProps) => {
         </label>
       </div>
       <div className="launch-content">
-        <div className="launch-kicker"><span /> SYSTEM ONLINE <span /></div>
+        <div className="launch-kicker"><span /> WELCOME <span /></div>
         <div className="launch-art" aria-hidden="true">
           <svg className="launch-orbit orbit-a" viewBox="0 0 520 360"><ellipse cx="260" cy="180" rx="228" ry="74" /><ellipse cx="260" cy="180" rx="228" ry="74" transform="rotate(60 260 180)" /><ellipse cx="260" cy="180" rx="228" ry="74" transform="rotate(-60 260 180)" /></svg>
           <svg className="launch-orbit orbit-b" viewBox="0 0 520 360"><ellipse cx="260" cy="180" rx="190" ry="52" /><ellipse cx="260" cy="180" rx="190" ry="52" transform="rotate(90 260 180)" /></svg>
           <svg className="launch-object" viewBox="0 0 480 360">
-            <defs><linearGradient id="cube-top" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#eaf8ff" /><stop offset="1" stopColor="#78d7ff" /></linearGradient><linearGradient id="cube-left" x1="0" x2="1"><stop stopColor="#ff725e" /><stop offset="1" stopColor="#c9434f" /></linearGradient><linearGradient id="cube-right" x1="0" x2="1"><stop stopColor="#c9f26d" /><stop offset="1" stopColor="#5a8f51" /></linearGradient><filter id="object-shadow"><feGaussianBlur stdDeviation="15" /></filter></defs>
-            <ellipse cx="240" cy="296" rx="128" ry="18" fill="#030609" opacity=".5" filter="url(#object-shadow)" />
-            <g ref={objectRef}><path d="M240 62 365 133 240 205 115 133Z" fill="url(#cube-top)" stroke="#eefcff" strokeOpacity=".75" strokeWidth="2" /><path d="M115 133 240 205 240 322 115 248Z" fill="url(#cube-left)" stroke="#ffb0a4" strokeOpacity=".55" strokeWidth="2" /><path d="M365 133 240 205 240 322 365 248Z" fill="url(#cube-right)" stroke="#e8ffad" strokeOpacity=".55" strokeWidth="2" /><path d="M240 62 240 205M178 98 302 170M115 133 240 205 365 133M178 170 240 205 302 170M178 286 178 170M302 286 302 170" fill="none" stroke="#12171f" strokeOpacity=".25" strokeWidth="2" /><circle cx="240" cy="205" r="22" fill="#12171f" fillOpacity=".86" /><path d="m240 194 9 6v11l-9 6-9-6v-11Z" fill="#c9f26d" /></g>
+            <defs><filter id="object-shadow"><feGaussianBlur stdDeviation="15" /></filter></defs>
+            <ellipse cx="240" cy="306" rx="118" ry="16" fill="#05030f" opacity=".55" filter="url(#object-shadow)" />
+            <g ref={objectRef}><image href="/ljcca-logo.png" x="120" y="40" width="240" height="240" preserveAspectRatio="xMidYMid meet" /></g>
           </svg>
         </div>
-        <h1 className="launch-title" aria-label="LJCCA">{revealLetters.map((letter, index) => <span key={`${letter}-${index}`} ref={(element) => { letterRefs.current[index] = element; }} className={index < 2 ? "launch-letter-red" : "launch-letter-white"}>{scrambleChars[index * 7]}</span>)}</h1><p className="launch-subtitle">A clearer rhythm for every campus.</p><div className="launch-progress"><div ref={progressRef} /></div><div className="launch-meta"><span>BUILD 03.01</span><span>PREPARING WORKSPACE</span><span>READY</span></div>
+        <h1 className="launch-title" aria-label="LJCCA">{revealLetters.map((letter, index) => <span key={`${letter}-${index}`} ref={(element) => { letterRefs.current[index] = element; }} className={index < 2 ? "launch-letter-red" : "launch-letter-white"}>{scrambleChars[index * 7]}</span>)}</h1><p className="launch-subtitle">Smart Timetable &amp; Attendance</p><div className="launch-progress"><div ref={progressRef} /></div><div className="launch-meta"><span>BUILD 03.01</span><span>PREPARING WORKSPACE</span><span>READY</span></div>
       </div>
     </div>
   );

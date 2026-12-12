@@ -6,6 +6,7 @@ import { SUBJECT_TYPES } from "@/lib/utils";
 import CellDetailModal from "./CellDetailModal";
 import DraggableTimetableEntry, { ItemTypes } from './DraggableTimetableEntry';
 import { formatTime } from "@/lib/utils";
+import { toast } from "sonner";
 
 interface TimetableGridProps {
   viewType: 'student' | 'faculty';
@@ -18,7 +19,9 @@ const TimetableGrid = ({ viewType, filterId, semesterFilterId = 'all' }: Timetab
   const [selectedCell, setSelectedCell] = useState<TimetableEntry | null>(null);
 
   const handleDrop = (item: { id: string }, day: string, timeSlot: TimeSlot) => {
-    moveTimetableEntry(item.id, day, timeSlot.id);
+    const result = moveTimetableEntry(item.id, day, timeSlot.id);
+    if (result.ok) toast.success("Lecture moved");
+    else toast.error("Can't move this lecture", { description: result.reason });
   };
 
   // Group and sort time slots
@@ -46,6 +49,14 @@ const TimetableGrid = ({ viewType, filterId, semesterFilterId = 'all' }: Timetab
   } else if (viewType === 'faculty' && filterId !== 'all') {
     filteredEntries = filteredEntries.filter(e => e.facultyId === filterId);
   }
+
+  // Show only rows that are used (first lecture → last lecture of the week for this view)
+  const usedRows = uniqueTimeSlots
+    .map((slot, i) => (filteredEntries.some(e => e.startTime === slot.startTime && e.endTime === slot.endTime) ? i : -1))
+    .filter(i => i >= 0);
+  const visibleTimeSlots = usedRows.length
+    ? uniqueTimeSlots.slice(Math.min(...usedRows), Math.max(...usedRows) + 1)
+    : uniqueTimeSlots;
 
   // Generate grid cells
   const getCellForSlotAndDay = (day: string, startTime: string, endTime: string) => {
@@ -86,7 +97,7 @@ const TimetableGrid = ({ viewType, filterId, semesterFilterId = 'all' }: Timetab
             </tr>
           </thead>
           <tbody>
-            {uniqueTimeSlots.map(slot => {
+            {visibleTimeSlots.map(slot => {
               const isBreak = slot.slotType === 'lunch' || slot.slotType === 'break';
               
               return (
@@ -130,7 +141,11 @@ const TimetableGrid = ({ viewType, filterId, semesterFilterId = 'all' }: Timetab
                             // Several lectures in one cell are normal in the
                             // faculty/admin overview because different classes
                             // can run at the same time.
-                            const isConflict = viewType === 'student' && cellData.entries.length > 1;
+                            // Parallel practicals of different batches, or one combined lecture, are not clashes.
+                            const isConflict = viewType === 'student' && cellData.entries.some(o => o.id !== entry.id
+                              && o.divisionId === entry.divisionId
+                              && !(o.groupKey && o.groupKey === entry.groupKey)
+                              && !(o.batch && entry.batch && o.batch !== entry.batch));
 
                             return (
                               <DraggableTimetableEntry key={entry.id} entry={entry}>
@@ -145,7 +160,10 @@ const TimetableGrid = ({ viewType, filterId, semesterFilterId = 'all' }: Timetab
                                     <div className="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500 animate-pulse" title="Conflict Detected" />
                                   )}
                                   
-                                  <p className="font-bold leading-tight mb-1">{subject?.name || 'Unknown'}</p>
+                                  <p className="font-bold leading-tight mb-1">
+                                    {subject?.name || 'Unknown'}
+                                    {entry.batch && <span className="ml-1 text-xs font-semibold opacity-80">· {entry.batch}</span>}
+                                  </p>
                                   {viewType === 'faculty' ? (
                                     <div className="text-xs opacity-90 space-y-0.5 font-medium">
                                       <p>{fac?.name || 'No Faculty'}</p>

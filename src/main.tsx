@@ -9,10 +9,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>,
 )
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// Service worker: offline shell + system notifications (needed on phones to show notifications).
+if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch((error) => {
-      console.warn('AttendEasy offline shell was not registered:', error);
+      console.warn('Service worker was not registered:', error);
     });
   });
 }

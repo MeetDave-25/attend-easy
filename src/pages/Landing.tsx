@@ -1,172 +1,182 @@
-import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
+import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
-import { useTimetableStore } from "@/store/timetableStore";
 import {
-  ArrowUpRight,
-  BarChart3,
-  CalendarDays,
-  Check,
-  ChevronRight,
-  CircleDashed,
-  Clock3,
-  Command,
-  Layers3,
-  Moon,
-  RadioTower,
-  ScanLine,
-  Waypoints,
-  Sparkles,
-  Sun,
-  Users,
+  ArrowRight, BellRing, CalendarCheck2, CalendarDays, CalendarX2, ClipboardList,
+  GraduationCap, MapPin, Moon, ShieldCheck, Sun, UserCheck, Users,
 } from "lucide-react";
+import { useTimetableStore } from "@/store/timetableStore";
+import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
 
-const days = ["MON", "TUE", "WED", "THU", "FRI"];
-const blocks = [
-  ["09:00", "Data Structures", "CS-201", "coral"],
-  ["10:00", "Database Systems", "CS-301", "blue"],
-  ["11:00", "Break", "Campus cafe", "muted"],
-  ["12:00", "Computer Networks", "CS-204", "lime"],
+const sample = [
+  { time: "09:00", subject: "Data Structures", room: "Room 204", state: "done" },
+  { time: "10:00", subject: "Database Practical · B1", room: "LAB 18", state: "now" },
+  { time: "11:00", subject: "Operating Systems", room: "Room 204", state: "next" },
+  { time: "12:00", subject: "Java Programming", room: "Room 204", state: "sub", note: "Substitute: Prof. Shah" },
+];
+
+const audiences = [
+  {
+    icon: GraduationCap, title: "For students",
+    points: ["Today's classes and rooms at a glance", "See cancelled lectures and substitutes instantly", "College updates as phone notifications"],
+  },
+  {
+    icon: Users, title: "For faculty",
+    points: ["Your full week, including substitute duties", "Apply for leave in seconds", "Lectures adjust automatically while you are away"],
+  },
+  {
+    icon: ShieldCheck, title: "For administration",
+    points: ["Clash-free timetable in one click", "Labs, batches and combined lectures handled", "Monthly lecture report for every professor"],
+  },
+];
+
+const steps = [
+  { icon: ClipboardList, title: "Add college data", text: "Rooms, years & divisions, faculty and subjects — typed in or imported from Excel." },
+  { icon: CalendarCheck2, title: "Generate", text: "No teacher, room or class is ever double-booked. Labs and batches included." },
+  { icon: BellRing, title: "Stay updated", text: "Leave, substitutes and changes reach students and faculty right away." },
 ];
 
 const Landing = () => {
-  const { isDarkMode, toggleDarkMode } = useTimetableStore();
-  const pointerX = useMotionValue(0);
-  const pointerY = useMotionValue(0);
-  const rotateX = useSpring(useTransform(pointerY, [-500, 500], [4, -4]), { stiffness: 120, damping: 22 });
-  const rotateY = useSpring(useTransform(pointerX, [-700, 700], [-6, 6]), { stiffness: 120, damping: 22 });
-
-  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    pointerX.set(event.clientX - rect.left - rect.width / 2);
-    pointerY.set(event.clientY - rect.top - rect.height / 2);
-  };
-
-  const resetPointer = () => {
-    pointerX.set(0);
-    pointerY.set(0);
-  };
+  const { isDarkMode, toggleDarkMode, collegeConfig } = useTimetableStore();
+  const college = collegeDisplayName(collegeConfig.collegeName);
 
   return (
-    <main className="landing-page" onPointerMove={handlePointerMove} onPointerLeave={resetPointer}>
-      <div className="landing-grid" aria-hidden="true" />
-      <svg className="landing-contours" viewBox="0 0 1440 900" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <pattern id="micro-grid" width="42" height="42" patternUnits="userSpaceOnUse">
-            <path d="M 42 0 L 0 0 0 42" fill="none" stroke="currentColor" strokeOpacity=".12" strokeWidth="1" />
-          </pattern>
-          <linearGradient id="contour-fade" x1="0" x2="1">
-            <stop offset="0" stopColor="#ff725e" stopOpacity=".1" />
-            <stop offset=".5" stopColor="#78d7ff" stopOpacity=".6" />
-            <stop offset="1" stopColor="#c9f26d" stopOpacity=".08" />
-          </linearGradient>
-        </defs>
-        <rect width="1440" height="900" fill="url(#micro-grid)" />
-        <g fill="none" stroke="url(#contour-fade)" strokeWidth="1.4">
-          <path d="M-100 700 C160 540 270 760 500 625 S940 270 1540 460" />
-          <path d="M-120 755 C150 580 280 820 530 670 S980 320 1550 515" />
-          <path d="M-90 810 C170 620 310 875 560 720 S1010 365 1530 565" />
-          <path d="M510 -80 C690 120 780 130 925 30 S1240 -70 1510 150" />
-          <path d="M570 -100 C730 95 820 180 970 75 S1270 -20 1530 205" />
-        </g>
-        <g fill="none" stroke="#78d7ff" strokeOpacity=".38">
-          <circle cx="1130" cy="190" r="122" />
-          <circle cx="1130" cy="190" r="160" strokeDasharray="2 10" />
-          <circle cx="1130" cy="190" r="198" strokeDasharray="1 14" />
-        </g>
-      </svg>
-
-      <nav className="landing-nav">
-        <Link to="/" className="brand-lockup" aria-label="AttendEasy home">
-          <span className="brand-mark"><Command size={18} /></span>
-          <span>AttendEasy</span>
-        </Link>
-        <div className="nav-links">
-          <a href="#product">Product</a>
-          <a href="#workflow">Workflow</a>
-          <a href="#features">Features</a>
+    <div className="portal min-h-screen text-foreground">
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <Link to="/" className="flex items-center gap-3" aria-label={`${college} home`}>
+            <BrandLogo size={40} />
+            <span className="leading-tight">
+              <span className="block font-extrabold tracking-tight">{college}</span>
+              <span className="block text-xs text-muted-foreground">Smart Timetable</span>
+            </span>
+          </Link>
+          <nav className="flex items-center gap-2">
+            <a href="#who" className="hidden sm:inline-block rounded-lg px-3 py-2 text-sm text-muted-foreground hover:text-foreground">Who it's for</a>
+            <a href="#how" className="hidden sm:inline-block rounded-lg px-3 py-2 text-sm text-muted-foreground hover:text-foreground">How it works</a>
+            <button onClick={toggleDarkMode} className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-card hover:bg-muted"
+              title="Toggle theme" aria-label="Toggle light or dark theme">
+              {isDarkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <Link to="/login" className="gradient-primary inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold">
+              Sign in <ArrowRight className="h-4 w-4" />
+            </Link>
+          </nav>
         </div>
-        <div className="nav-actions">
-          <button className="icon-button landing-icon-button" onClick={toggleDarkMode} title="Toggle theme" aria-label="Toggle theme">
-            {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-          <Link to="/login" className="nav-login">Sign in <ArrowUpRight size={15} /></Link>
-        </div>
-      </nav>
+      </header>
 
-      <section id="product" className="landing-hero">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="eyebrow-dot" /> Intelligent scheduling for modern campuses</div>
-          <h1>Make every hour<br /><span>count.</span></h1>
-          <p>AttendEasy turns complex college operations into a calm, conflict-free rhythm. Build timetables, manage attendance, and keep your campus moving.</p>
-          <div className="hero-actions">
-            <Link to="/login" className="primary-cta">Open workspace <ArrowUpRight size={17} /></Link>
-            <a href="#workflow" className="secondary-cta">See how it works <ChevronRight size={16} /></a>
-          </div>
-          <div className="trust-row"><Check size={15} /> Built for HODs, faculty, and students <span /> <CircleDashed size={14} /> Live conflict checks</div>
-        </div>
-
-        <div className="hero-visual" onPointerMove={handlePointerMove} onPointerLeave={resetPointer}>
-          <div className="visual-label label-top">WEEK / 04 <span>•</span> LIVE VIEW</div>
-          <motion.div className="schedule-stage" style={{ rotateX, rotateY }}>
-            <div className="stage-shadow" />
-            <div className="schedule-window">
-              <div className="window-bar"><div className="window-dots"><i /><i /><i /></div><span>workspace / timetable</span><span className="window-status"><span /> synced</span></div>
-              <div className="schedule-head"><div><small>MONDAY, 14 OCTOBER</small><h2>Good morning, Admin</h2></div><div className="head-avatar">AD</div></div>
-              <div className="schedule-meta"><span><Layers3 size={14} /> 3 semesters</span><span><Users size={14} /> 24 faculty</span><span className="meta-good"><Check size={14} /> 0 conflicts</span></div>
-              <div className="timetable">
-                <div className="timetable-days"><span />{days.map(day => <b key={day}>{day}</b>)}</div>
-                {blocks.map(([time, subject, room, tone], index) => (
-                  <div className="timetable-row" key={time}><time>{time}</time>{days.map((day, dayIndex) => (
-                    <div className={`timetable-cell ${dayIndex === (index + 1) % 5 ? `cell-${tone}` : ""}`} key={day}>
-                      {dayIndex === (index + 1) % 5 && <><strong>{subject}</strong><small>{room}</small></>}
-                    </div>
-                  ))}</div>
-                ))}
+      <main className="mx-auto max-w-6xl px-4 sm:px-6">
+        {/* Welcome band */}
+        <section className="brand-hero relative mt-6 overflow-hidden rounded-3xl px-6 py-10 sm:px-10 md:py-14">
+          <div className="relative z-10 grid items-center gap-10 md:grid-cols-[1.1fr_1fr]">
+            <div>
+              <p className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold tracking-wide text-white/85">
+                <span className="h-1.5 w-1.5 rounded-full bg-[hsl(350_85%_58%)]" /> Welcome to {college}
+              </p>
+              <h1 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl md:text-5xl">
+                Your college timetable,<br className="hidden sm:block" /> always up to date.
+              </h1>
+              <p className="mt-4 max-w-lg text-base text-white/80">
+                Classes, rooms, labs, faculty leave and substitutes — one simple place for students, faculty and administration.
+              </p>
+              <div className="mt-7 flex flex-wrap gap-3">
+                <Link to="/login" className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[hsl(252_62%_28%)] shadow-[0_2px_0_hsl(250_40%_80%),0_10px_24px_-10px_rgba(0,0,0,0.5)] hover:-translate-y-px transition-transform">
+                  Sign in <ArrowRight className="h-4 w-4" />
+                </Link>
+                <a href="#who" className="inline-flex items-center gap-2 rounded-xl border border-white/30 px-5 py-3 text-sm font-semibold text-white hover:bg-white/10">
+                  Learn more
+                </a>
               </div>
             </div>
-            <motion.div className="floating-stat stat-one" animate={{ y: [0, -8, 0] }} transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}><span className="stat-icon stat-coral"><BarChart3 size={15} /></span><span><b>94.8%</b><small>attendance health</small></span></motion.div>
-            <motion.div className="floating-stat stat-two" animate={{ y: [0, 7, 0] }} transition={{ duration: 4.5, repeat: Infinity, ease: "easeInOut" }}><span className="stat-icon stat-lime"><Clock3 size={15} /></span><span><b>10× faster</b><small>than manual planning</small></span></motion.div>
-          </motion.div>
-          <div className="visual-label label-bottom">DRAG TO EXPLORE <span>↗</span></div>
+
+            {/* Crest + sample "today" card */}
+            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: 0.1 }} className="relative mx-auto w-full max-w-sm">
+              <div className="absolute -top-8 -right-2 z-10 rounded-2xl bg-white p-2 shadow-[0_14px_30px_-12px_rgba(0,0,0,0.55)]">
+                <BrandLogo size={84} />
+              </div>
+              <div className="rounded-2xl bg-card p-4 text-foreground shadow-[var(--shadow-3d-hover)]">
+                <div className="mb-3 flex items-center justify-between">
+                  <p className="flex items-center gap-2 text-sm font-bold"><CalendarDays className="h-4 w-4 text-primary" /> Today · Sem 4 · Div A</p>
+                </div>
+                <ol className="space-y-2">
+                  {sample.map(s => (
+                    <li key={s.time} className={`flex items-center gap-3 rounded-xl border p-2.5 ${s.state === "now" ? "border-primary bg-primary/5" : "border-border"} ${s.state === "done" ? "opacity-60" : ""}`}>
+                      <span className="w-12 text-xs font-bold tabular-nums text-muted-foreground">{s.time}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold">{s.subject}</span>
+                        <span className="flex items-center gap-1 text-xs text-muted-foreground"><MapPin className="h-3 w-3" />{s.room}</span>
+                        {s.note && <span className="block text-xs font-medium text-amber-700 dark:text-amber-400">{s.note}</span>}
+                      </span>
+                      {s.state === "now" && <span className="rounded-full bg-[hsl(350_80%_44%)] px-2 py-0.5 text-[10px] font-bold text-white">NOW</span>}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </motion.div>
+          </div>
+        </section>
+
+        {/* Who it's for */}
+        <section id="who" className="py-14 scroll-mt-20">
+          <div className="mb-8 text-center">
+            <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Made for everyone at {college}</h2>
+            <p className="mt-2 text-muted-foreground">Sign in with your college account to see your own view.</p>
+          </div>
+          <div className="grid gap-5 md:grid-cols-3">
+            {audiences.map((a) => (
+              <article key={a.title} className="brand-card p-6">
+                <div className="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-accent text-primary"><a.icon className="h-5 w-5" /></div>
+                <h3 className="text-lg font-bold">{a.title}</h3>
+                <ul className="mt-3 space-y-2">
+                  {a.points.map(p => (
+                    <li key={p} className="flex items-start gap-2 text-sm text-muted-foreground">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[hsl(350_80%_46%)]" />{p}
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* How it works */}
+        <section id="how" className="pb-14 scroll-mt-20">
+          <div className="brand-card p-6 sm:p-8">
+            <h2 className="text-xl font-extrabold tracking-tight sm:text-2xl">How it works</h2>
+            <ol className="mt-6 grid gap-6 md:grid-cols-3">
+              {steps.map((s, i) => (
+                <li key={s.title} className="flex gap-4">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">{i + 1}</span>
+                  <span>
+                    <span className="flex items-center gap-2 font-bold"><s.icon className="h-4 w-4 text-primary" />{s.title}</span>
+                    <span className="mt-1 block text-sm text-muted-foreground">{s.text}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            {[
+              { icon: CalendarX2, text: "Teacher on leave? Their lectures update for everyone automatically." },
+              { icon: UserCheck, text: "Free teachers are suggested as substitutes." },
+              { icon: BellRing, text: "Phone notifications for timetable changes." },
+            ].map(f => (
+              <div key={f.text} className="flex items-start gap-3 rounded-2xl border border-border bg-card/70 p-4 text-sm">
+                <f.icon className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(350_80%_46%)]" />{f.text}
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-border">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:px-6">
+          <span className="flex items-center gap-2"><BrandLogo size={24} /> {college} · Smart Timetable</span>
+          <span>© {new Date().getFullYear()} {college}</span>
         </div>
-      </section>
-
-      <section className="storyline" aria-label="How AttendEasy works">
-        <div className="storyline-heading"><span className="section-kicker">THE ATTENDEASY METHOD</span><h2>One signal.<br /><span>Three movements.</span></h2><p>Watch the campus move from raw information to a living, shared rhythm.</p></div>
-        <div className="storyline-track" aria-hidden="true"><span /></div>
-        <div className="storyline-chapters">
-          {[
-            { number: "01", icon: ScanLine, label: "CAPTURE THE SIGNAL", title: "Everything enters one field.", text: "Faculty, rooms, subjects, and constraints arrive as one clear operational picture.", tone: "story-coral" },
-            { number: "02", icon: Waypoints, label: "FIND THE RHYTHM", title: "Complexity becomes a sequence.", text: "The scheduling engine finds the right place for every lecture, preference, and room.", tone: "story-cyan" },
-            { number: "03", icon: RadioTower, label: "BROADCAST THE DAY", title: "Everyone sees the same tempo.", text: "Publish a living timetable and keep every role aligned as the day changes.", tone: "story-lime" },
-          ].map((chapter, index) => {
-            const Icon = chapter.icon;
-            return (
-              <motion.article key={chapter.number} className={`story-chapter ${chapter.tone}`} initial={{ opacity: 0, y: 80, rotateX: 14, rotateY: index % 2 === 0 ? -5 : 5 }} whileInView={{ opacity: 1, y: 0, rotateX: 0, rotateY: 0 }} viewport={{ once: true, amount: .35 }} transition={{ duration: .8, delay: index * .08, ease: [0.2, 0.8, 0.2, 1] }}>
-                <div className="story-chapter-art"><div className="story-orbit orbit-large" /><div className="story-orbit orbit-small" /><div className="story-node"><Icon size={22} /></div></div>
-                <div className="story-chapter-copy"><span className="story-number">{chapter.number}</span><span className="story-label">{chapter.label}</span><h3>{chapter.title}</h3><p>{chapter.text}</p></div>
-              </motion.article>
-            );
-          })}
-        </div>
-      </section>
-
-      <section id="workflow" className="workflow-strip">
-        <div className="workflow-intro"><span className="section-kicker">THE OPERATING SYSTEM</span><h2>From scattered data<br />to a shared tempo.</h2></div>
-        <div className="workflow-steps">
-          <div><span>01</span><Sparkles size={18} /><h3>Bring your data</h3><p>Import your existing college data or start clean.</p></div>
-          <div><span>02</span><CalendarDays size={18} /><h3>Generate the rhythm</h3><p>Let the scheduling engine resolve the complexity.</p></div>
-          <div><span>03</span><Layers3 size={18} /><h3>Keep everyone aligned</h3><p>One live workspace for every role on campus.</p></div>
-        </div>
-      </section>
-
-      <section id="features" className="feature-band">
-        <div><span className="section-kicker">BUILT TO SCALE</span><h2>Clarity at every layer.</h2></div>
-        <div className="feature-list"><span>Conflict-aware scheduling</span><span>Role-based access</span><span>Excel-ready imports</span><span>Attendance in real time</span></div>
-      </section>
-
-      <footer className="landing-footer"><span className="brand-lockup"><span className="brand-mark"><Command size={15} /></span> AttendEasy</span><span>Smart campus operations, beautifully organized.</span><Link to="/login">Launch workspace <ArrowUpRight size={14} /></Link></footer>
-    </main>
+      </footer>
+    </div>
   );
 };
 

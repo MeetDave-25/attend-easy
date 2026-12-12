@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
 import { Routes, Route, useLocation, Navigate } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
@@ -21,6 +21,9 @@ import ExcelImportModal from "../shared/ExcelImportModal";
 import TimetableDownload from "../export/TimetableDownload";
 import NotificationCenter from "../notifications/NotificationCenter";
 import FacultyPortal from "@/pages/FacultyPortal";
+import { useUiStore } from "@/store/uiStore";
+import WorkloadReport from "../reports/WorkloadReport";
+import LeaveSubstitutes from "../leave/LeaveSubstitutes";
 
 const Placeholder = ({ title, desc }: { title: string; desc: string }) => (
   <div className="flex flex-col items-center justify-center h-[60vh] text-center p-8 bg-card rounded-3xl border border-border shadow-sm">
@@ -42,7 +45,7 @@ const pageVariants = {
 };
 
 const AppShell = () => {
-  const [importOpen, setImportOpen] = useState(false);
+  const { importOpen, importMode, openImport, closeImport } = useUiStore();
   const { isDarkMode, conflicts, currentUser } = useTimetableStore();
   const location = useLocation();
 
@@ -56,16 +59,16 @@ const AppShell = () => {
       <div className="app-grid fixed inset-0 z-0 pointer-events-none" />
 
       {/* Excel Import Modal */}
-      <ExcelImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} />
+      <ExcelImportModal isOpen={importOpen} initialMode={importMode} onClose={closeImport} />
 
       {/* Sidebar */}
       <div className="relative z-20">
-        <Sidebar onOpenImport={() => setImportOpen(true)} />
+        <Sidebar onOpenImport={() => openImport()} />
       </div>
 
       {/* Main Content Area */}
       <div className="app-main flex-1 flex flex-col min-w-0 lg:ml-[288px] relative z-10">
-        <TopBar onOpenImport={() => setImportOpen(true)} />
+        <TopBar onOpenImport={() => openImport()} />
 
         <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 md:p-6 lg:p-8">
           <div className="max-w-[1400px] mx-auto pb-20">
@@ -110,9 +113,9 @@ const AppShell = () => {
                     } />
                     <Route path="search" element={<Placeholder title="Timetable Search" desc="Quickly search for any faculty, subject, or classroom schedule across the entire college." />} />
                     <Route path="requests" element={<Placeholder title="Faculty Requests" desc="Manage leave requests, schedule swaps, and alternative arrangements." />} />
-                    <Route path="leave" element={<Placeholder title="Leave Management" desc="Apply for leaves and track approval status." />} />
+                    <Route path="leave" element={<LeaveSubstitutes />} />
                     <Route path="notifications" element={<NotificationCenter />} />
-                    <Route path="reports" element={<Placeholder title="Reports & Analytics" desc="Generate detailed reports on faculty workload, room utilization, and more." />} />
+                    <Route path="reports" element={<WorkloadReport />} />
                     <Route path="downloads" element={<TimetableDownload />} />
                   </Routes>
                 </motion.div>

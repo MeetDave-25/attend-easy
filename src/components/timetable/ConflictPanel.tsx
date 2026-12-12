@@ -40,6 +40,9 @@ const getFixAction = (conflict: Conflict): { label: string; path: string } | nul
     case "workload_conflict":
       return { label: "Edit Faculty Load", path: "/app/faculty" };
     case "validation_error":
+      if (/no lab|lab \(|classroom \(/i.test(conflict.description)) return { label: "Go to Classrooms & Labs", path: "/app/classrooms" };
+      if (/lecture periods|periods in the week|lectures\/week but the week/i.test(conflict.description)) return { label: "Open Capacity Check", path: "/app/generator" };
+      if (/is assigned \d+ lectures\/week/i.test(conflict.description)) return { label: "Go to Faculty", path: "/app/faculty" };
       if (conflict.description.toLowerCase().includes("faculty")) return { label: "Go to Subjects", path: "/app/subjects" };
       if (conflict.description.toLowerCase().includes("room") || conflict.description.toLowerCase().includes("classroom")) return { label: "Go to Rooms", path: "/app/classrooms" };
       if (conflict.description.toLowerCase().includes("slot")) return { label: "Go to Time Slots", path: "/app/timeslots" };
@@ -49,8 +52,15 @@ const getFixAction = (conflict: Conflict): { label: string; path: string } | nul
   }
 };
 
-const ConflictPanel = ({ conflicts }: ConflictPanelProps) => {
+const ConflictPanel = ({ conflicts: inputConflicts }: ConflictPanelProps) => {
+  let conflicts = inputConflicts;
   const navigate = useNavigate();
+  // Hide exact repeats and show capacity root causes first.
+  const seen = new Set<string>();
+  conflicts = conflicts
+    .filter(c => (seen.has(c.description) ? false : (seen.add(c.description), true)))
+    .sort((a, b) => Number(b.severity === "error") - Number(a.severity === "error")
+      || Number(b.description.includes("Because of this")) - Number(a.description.includes("Because of this")));
   if (conflicts.length === 0) return null;
 
   const errors = conflicts.filter(c => c.severity === "error");
@@ -105,7 +115,7 @@ const ConflictPanel = ({ conflicts }: ConflictPanelProps) => {
                   </span>
                   {isError && (
                     <span className="text-xs px-1.5 py-0.5 rounded bg-red-200/50 dark:bg-red-900/50 text-red-700 dark:text-red-300 font-medium">
-                      BLOCKS GENERATION
+                      MUST FIX
                     </span>
                   )}
                 </div>

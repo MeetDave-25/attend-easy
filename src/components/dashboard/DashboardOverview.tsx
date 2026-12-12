@@ -1,314 +1,228 @@
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useTimetableStore } from "@/store/timetableStore";
+import { useUiStore } from "@/store/uiStore";
+import { useSetupSteps } from "@/lib/setupSteps";
 import {
-  Users, BookOpen, Building2, GraduationCap, Calendar, Zap, Settings,
-  TrendingUp, CheckCircle2, AlertTriangle, Clock, ArrowRight, Plus,
-  BarChart3, Layers, Star, Activity
+  Zap, CheckCircle2, AlertTriangle, ArrowRight, Calendar, FileSpreadsheet,
+  Users, BookOpen, Building2, GraduationCap, Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/components/shared/Brand";
+import { facultyAttendanceOn, isoDate, weekdayOf } from "@/lib/dailyStatus";
 
-const containerVariants = {
-  hidden: { opacity: 0 },
-  show: { opacity: 1, transition: { staggerChildren: 0.08 } },
-};
-
-const itemVariants = {
-  hidden: { opacity: 0, y: 20 },
-  show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 200, damping: 20 } },
+const fade = {
+  hidden: { opacity: 0, y: 12 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.25 } },
 };
 
 const DashboardOverview = () => {
   const navigate = useNavigate();
-  const { faculty, subjects, classrooms, semesters, timetableEntries, conflicts, isPublished, currentUser, collegeConfig } = useTimetableStore();
+  const openImport = useUiStore((s) => s.openImport);
+  const { faculty, subjects, classrooms, semesters, timetableEntries, conflicts, isPublished, currentUser, leaveEntries, substitutions } = useTimetableStore();
+  const { steps, doneCount, total, nextStep, allDone } = useSetupSteps();
 
-  const totalDivisions = semesters.reduce((acc, s) => acc + s.divisions.length, 0);
-  const activeFaculty = faculty.filter(f => f.status === 'active').length;
-  const availableRooms = classrooms.filter(c => c.status === 'available').length;
-  const errorConflicts = conflicts.filter(c => c.severity === 'error').length;
-  const readinessScore = Math.round(
-    ((faculty.length > 0 ? 25 : 0) + (subjects.length > 0 ? 25 : 0) + (classrooms.length > 0 ? 25 : 0) + (semesters.length > 0 ? 25 : 0))
-  );
+  const errorConflicts = conflicts.filter((c) => c.severity === "error").length;
+  const divisions = semesters.reduce((n, s) => n + s.divisions.length, 0);
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const hasTimetable = timetableEntries.length > 0;
 
-  const stats = [
-    {
-      label: "Total Faculty",
-      value: faculty.length,
-      sub: `${activeFaculty} Active`,
-      icon: Users,
-      gradient: "from-blue-500 to-cyan-400",
-      glow: "rgba(59,130,246,0.3)",
-      tab: "faculty",
-    },
-    {
-      label: "Subjects",
-      value: subjects.length,
-      sub: `Across ${semesters.length} semesters`,
-      icon: BookOpen,
-      gradient: "from-violet-500 to-purple-400",
-      glow: "rgba(139,92,246,0.3)",
-      tab: "subjects",
-    },
-    {
-      label: "Classrooms",
-      value: classrooms.length,
-      sub: `${availableRooms} Available`,
-      icon: Building2,
-      gradient: "from-emerald-500 to-teal-400",
-      glow: "rgba(16,185,129,0.3)",
-      tab: "classrooms",
-    },
-    {
-      label: "Student Divisions",
-      value: totalDivisions,
-      sub: `${semesters.length} Semesters`,
-      icon: GraduationCap,
-      gradient: "from-orange-500 to-amber-400",
-      glow: "rgba(249,115,22,0.3)",
-      tab: "semesters",
-    },
-  ];
-
-  const quickActions = [
-    { label: "Add Faculty", icon: Users, tab: "faculty", gradient: "from-blue-500 to-blue-600", desc: "Register a professor" },
-    { label: "Add Subject", icon: BookOpen, tab: "subjects", gradient: "from-violet-500 to-violet-600", desc: "Define curriculum" },
-    { label: "Add Room", icon: Building2, tab: "classrooms", gradient: "from-emerald-500 to-emerald-600", desc: "Setup space" },
-    { label: "Generate", icon: Zap, tab: "generator", gradient: "from-amber-500 to-orange-500", desc: "Build timetable" },
-  ];
-
-  const setupSteps = [
-    { label: "College Settings", done: collegeConfig.isConfigured, tab: "settings", icon: Settings },
-    { label: "Faculty Added", done: faculty.length > 0, tab: "faculty", icon: Users },
-    { label: "Subjects Added", done: subjects.length > 0, tab: "subjects", icon: BookOpen },
-    { label: "Classrooms Added", done: classrooms.length > 0, tab: "classrooms", icon: Building2 },
-    { label: "Semesters Added", done: semesters.length > 0, tab: "semesters", icon: GraduationCap },
-    { label: "Timetable Generated", done: timetableEntries.length > 0, tab: "generator", icon: Calendar },
+  const counts = [
+    { label: "Faculty", value: faculty.length, icon: Users, tab: "faculty" },
+    { label: "Subjects", value: subjects.length, icon: BookOpen, tab: "subjects" },
+    { label: "Rooms & labs", value: classrooms.length, icon: Building2, tab: "classrooms" },
+    { label: "Divisions", value: divisions, icon: GraduationCap, tab: "semesters" },
   ];
 
   return (
-    <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-8">
-      {/* Welcome Hero */}
-      <motion.div variants={itemVariants} className="workspace-hero relative overflow-hidden rounded-3xl p-8 text-white"
-        style={{ background: "linear-gradient(135deg, hsl(245,80%,50%) 0%, hsl(270,75%,55%) 50%, hsl(295,70%,55%) 100%)" }}
-      >
-        {/* Background orbs */}
-        <div className="absolute top-[-30%] right-[-5%] w-80 h-80 rounded-full opacity-20" style={{ background: "radial-gradient(circle, white, transparent)" }} />
-        <div className="absolute bottom-[-30%] left-[10%] w-60 h-60 rounded-full opacity-10" style={{ background: "radial-gradient(circle, white, transparent)" }} />
-
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-          <div>
-            <p className="text-white/70 text-sm font-medium mb-2 uppercase tracking-widest">
-              {new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
-            </p>
-            <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight mb-2">
-              Good {new Date().getHours() < 12 ? "Morning" : new Date().getHours() < 17 ? "Afternoon" : "Evening"},{" "}
-              {currentUser?.name?.split(" ")[0] || "Admin"} 👋
-            </h1>
-            <p className="text-white/75 text-base max-w-lg">
-              {timetableEntries.length > 0
-                ? `Your timetable has ${timetableEntries.length} scheduled lectures across ${semesters.length} semesters.`
-                : "Start by setting up your master data to generate a conflict-free timetable."}
-            </p>
-          </div>
-          <div className="flex flex-col items-end gap-4 flex-shrink-0">
-            <div className="flex gap-3">
-              <Button onClick={() => navigate("/app/generator")} className="bg-white text-primary hover:bg-white/90 font-bold shadow-xl rounded-xl gap-2 px-6 h-12">
-                <Zap className="w-4 h-4" /> Generate Timetable
-              </Button>
-              {timetableEntries.length > 0 && (
-                <Button onClick={() => navigate("/app/timetable")} variant="outline" className="border-white/30 text-white hover:bg-white/10 rounded-xl h-12">
-                  View
-                </Button>
-              )}
+    <motion.div initial="hidden" animate="show" transition={{ staggerChildren: 0.06 }} className="space-y-6">
+      {/* Hero: greeting + the one thing to do next */}
+      <motion.div variants={fade} className="workspace-hero relative overflow-hidden rounded-2xl p-7 md:p-8 text-white">
+        <div className="relative z-10 flex flex-col md:flex-row md:items-end md:justify-between gap-6">
+          <div className="max-w-xl flex items-start gap-4">
+            <div className="hidden sm:block rounded-2xl bg-white/95 p-2 shadow-[0_10px_24px_-10px_rgba(0,0,0,0.5)]">
+              <BrandLogo size={64} />
             </div>
-            {timetableEntries.length > 0 && (
-              <span className={`text-xs px-3 py-1 rounded-full font-semibold ${isPublished ? "bg-green-500/30 text-green-200" : "bg-white/10 text-white/70"}`}>
-                {isPublished ? "✓ Published" : "Draft Mode"}
-              </span>
+            <div>
+            <p className="text-white/60 text-sm mb-1">
+              {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
+            </p>
+            <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">
+              {greeting}, {currentUser?.name?.split(" ")[0] || "Admin"}
+            </h1>
+            {!allDone && nextStep ? (
+              <p className="text-white/80 mt-3">
+                <span className="text-white/60">Step {steps.indexOf(nextStep) + 1} of {total} · </span>
+                <strong className="text-white">{nextStep.title}.</strong> {nextStep.hint}
+              </p>
+            ) : (
+              <p className="text-white/80 mt-3">
+                {hasTimetable
+                  ? `Your timetable has ${timetableEntries.length} lectures${isPublished ? " and is published" : " (draft)"}.`
+                  : "Your college data is ready. Generate a clash-free timetable now."}
+              </p>
+            )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+            {!allDone && nextStep ? (
+              <>
+                <Button onClick={() => navigate(`/app/${nextStep.id}`)} className="bg-white text-slate-900 hover:bg-white/90 font-semibold h-11 px-5 gap-2">
+                  {nextStep.title} <ArrowRight className="w-4 h-4" />
+                </Button>
+                {nextStep.importMode && (
+                  <Button onClick={() => openImport(nextStep.importMode)} variant="outline" className="bg-transparent border-white/30 text-white hover:bg-white/10 hover:text-white h-11 gap-2">
+                    <FileSpreadsheet className="w-4 h-4" /> Import from Excel
+                  </Button>
+                )}
+              </>
+            ) : (
+              <>
+                <Button onClick={() => navigate("/app/generator")} className="bg-white text-slate-900 hover:bg-white/90 font-semibold h-11 px-5 gap-2">
+                  <Zap className="w-4 h-4" /> {hasTimetable ? "Regenerate" : "Generate timetable"}
+                </Button>
+                {hasTimetable && (
+                  <Button onClick={() => navigate("/app/timetable")} variant="outline" className="bg-transparent border-white/30 text-white hover:bg-white/10 hover:text-white h-11 gap-2">
+                    <Calendar className="w-4 h-4" /> View timetable
+                  </Button>
+                )}
+              </>
             )}
           </div>
         </div>
       </motion.div>
 
-      {/* Stats Grid */}
-      <motion.div variants={itemVariants} className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map((stat, i) => (
-          <motion.button
-            key={stat.label}
-            onClick={() => navigate(`/app/${stat.tab}`)}
-            whileHover={{ y: -4, scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            transition={{ type: "spring", stiffness: 300, damping: 20 }}
-            className="text-left p-5 rounded-2xl bg-card border border-border shadow-sm hover:shadow-lg transition-shadow duration-300 relative overflow-hidden group"
-            style={{ boxShadow: `0 0 0 0 ${stat.glow}` }}
-          >
-            <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-              style={{ background: `radial-gradient(circle at 0% 0%, ${stat.glow} 0%, transparent 60%)` }} />
-            <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${stat.gradient} flex items-center justify-center mb-4 shadow-md`}>
-              <stat.icon className="w-5 h-5 text-white" />
-            </div>
-            <p className="text-3xl font-extrabold text-foreground">{stat.value}</p>
-            <p className="text-sm font-semibold text-foreground mt-1">{stat.label}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">{stat.sub}</p>
-            <ArrowRight className="absolute right-4 bottom-4 w-4 h-4 text-muted-foreground opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all duration-200" />
-          </motion.button>
-        ))}
-      </motion.div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Setup Checklist */}
-        <motion.div variants={itemVariants} className="bg-card border border-border rounded-2xl p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="font-bold text-lg flex items-center gap-2">
-              <Activity className="w-5 h-5 text-primary" />
-              Setup Progress
-            </h2>
-            <span className={`text-sm font-bold px-3 py-1 rounded-full ${readinessScore === 100 ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-primary/10 text-primary"}`}>
-              {readinessScore}%
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        {/* Setup checklist */}
+        <motion.div variants={fade} className="xl:col-span-2 bg-card border border-border rounded-2xl p-6">
+          <div className="flex items-center justify-between mb-1">
+            <h2 className="font-bold text-lg">Set up your college</h2>
+            <span className={cn(
+              "text-xs font-semibold px-2.5 py-1 rounded-full",
+              allDone ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400" : "bg-muted text-muted-foreground"
+            )}>
+              {doneCount} of {total} done
             </span>
           </div>
+          <p className="text-sm text-muted-foreground mb-5">
+            Add your real data in this order. Each step can be typed in or imported from an Excel sheet.
+          </p>
 
-          {/* Progress Bar */}
-          <div className="h-2 bg-muted rounded-full mb-6 overflow-hidden">
-            <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${readinessScore}%` }}
-              transition={{ duration: 1, ease: "easeOut", delay: 0.3 }}
-              className="h-full rounded-full"
-              style={{ background: "linear-gradient(90deg, hsl(245,80%,55%), hsl(295,70%,60%))" }}
-            />
-          </div>
+          <ol className="divide-y divide-border">
+            {steps.map((step, i) => {
+              const isNext = step === nextStep;
+              return (
+                <li key={step.id} className={cn("flex items-center gap-4 py-3.5", isNext && "bg-primary/5 -mx-3 px-3 rounded-xl")}>
+                  <span className={cn(
+                    "w-8 h-8 rounded-full grid place-items-center text-sm font-bold flex-shrink-0 border-2",
+                    step.done ? "bg-emerald-500 border-emerald-500 text-white"
+                      : isNext ? "border-primary text-primary" : "border-border text-muted-foreground"
+                  )}>
+                    {step.done ? <Check className="w-4 h-4" strokeWidth={3} /> : i + 1}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-sm flex items-center gap-2">
+                      {step.label}
+                      <span className="text-xs font-normal text-muted-foreground">· {step.countLabel}</span>
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">{step.hint}</p>
+                  </div>
+                  <div className="flex gap-2 flex-shrink-0">
+                    {step.importMode && (
+                      <Button size="sm" variant="ghost" onClick={() => openImport(step.importMode)} className="gap-1.5 hidden sm:inline-flex" title="Import from Excel">
+                        <FileSpreadsheet className="w-4 h-4" /> Import
+                      </Button>
+                    )}
+                    <Button size="sm" variant={isNext ? "gradient" : "outline"} onClick={() => navigate(`/app/${step.id}`)}>
+                      {step.done ? "Edit" : step.id === "settings" ? "Set up" : "Add"}
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
 
-          <div className="space-y-3">
-            {setupSteps.map((step, i) => (
-              <motion.button
-                key={step.label}
-                onClick={() => !step.done && navigate(`/app/${step.tab}`)}
-                whileHover={{ x: 4 }}
-                className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-muted/50 transition-colors text-left"
-              >
-                <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-all ${step.done ? "bg-green-100 dark:bg-green-900/30" : "bg-muted"}`}>
-                  {step.done
-                    ? <CheckCircle2 className="w-4 h-4 text-green-600 dark:text-green-400" />
-                    : <step.icon className="w-4 h-4 text-muted-foreground" />
-                  }
-                </div>
-                <span className={`text-sm font-medium ${step.done ? "line-through text-muted-foreground" : "text-foreground"}`}>
-                  {step.label}
-                </span>
-                {!step.done && <ArrowRight className="w-3 h-3 text-muted-foreground ml-auto" />}
-              </motion.button>
-            ))}
+          <div className="mt-5 pt-5 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">
+              {allDone ? "All set. The generator makes sure no faculty, room or division is double-booked." : "When all steps are done, generate the timetable."}
+            </p>
+            <Button onClick={() => navigate("/app/generator")} disabled={!allDone} className="gap-2">
+              <Zap className="w-4 h-4" /> Generate timetable
+            </Button>
           </div>
         </motion.div>
 
-        {/* Quick Actions */}
-        <motion.div variants={itemVariants} className="bg-card border border-border rounded-2xl p-6 shadow-sm">
-          <h2 className="font-bold text-lg mb-5 flex items-center gap-2">
-            <Zap className="w-5 h-5 text-primary" />
-            Quick Actions
-          </h2>
+        {/* Status */}
+        <motion.div variants={fade} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
-            {quickActions.map((action) => (
-              <motion.button
-                key={action.label}
-                whileHover={{ y: -3 }}
-                whileTap={{ scale: 0.97 }}
-                onClick={() => navigate(`/app/${action.tab}`)}
-                className="p-4 rounded-2xl border border-border hover:border-transparent hover:shadow-lg transition-all text-left relative overflow-hidden group bg-muted/30"
+            {counts.map((c) => (
+              <button
+                key={c.label}
+                onClick={() => navigate(`/app/${c.tab}`)}
+                className="text-left p-4 rounded-2xl bg-card border border-border hover:border-primary/40 transition-colors"
               >
-                <div className={`absolute inset-0 bg-gradient-to-br ${action.gradient} opacity-0 group-hover:opacity-10 transition-opacity duration-300`} />
-                <div className={`w-9 h-9 rounded-xl bg-gradient-to-br ${action.gradient} flex items-center justify-center mb-3 shadow-md`}>
-                  <action.icon className="w-4 h-4 text-white" />
-                </div>
-                <p className="font-semibold text-sm">{action.label}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{action.desc}</p>
-              </motion.button>
+                <c.icon className="w-4 h-4 text-muted-foreground mb-2" />
+                <p className="text-2xl font-extrabold">{c.value}</p>
+                <p className="text-xs text-muted-foreground">{c.label}</p>
+              </button>
             ))}
           </div>
-        </motion.div>
 
-        {/* System Status */}
-        <motion.div variants={itemVariants} className="bg-card border border-border rounded-2xl p-6 shadow-sm">
-          <h2 className="font-bold text-lg mb-5 flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-primary" />
-            System Status
-          </h2>
-          <div className="space-y-4">
-            {/* Timetable Status */}
-            <div className="p-4 rounded-xl bg-muted/30 border border-border">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-sm font-semibold flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-primary" />
-                  Timetable
-                </span>
-                <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${timetableEntries.length > 0 ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400" : "bg-muted text-muted-foreground"}`}>
-                  {timetableEntries.length > 0 ? `${timetableEntries.length} Entries` : "Not Generated"}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {timetableEntries.length > 0 ? `Published: ${isPublished ? "Yes" : "No"}` : "Run the generator to create one"}
-              </p>
+          <div className="p-4 rounded-2xl bg-card border border-border">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold flex items-center gap-2"><Calendar className="w-4 h-4 text-primary" /> Timetable</span>
+              <span className={cn("text-xs px-2 py-0.5 rounded-full font-semibold",
+                hasTimetable ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400" : "bg-muted text-muted-foreground")}>
+                {hasTimetable ? (isPublished ? "Published" : "Draft") : "Not generated"}
+              </span>
             </div>
-
-            {/* Conflicts */}
-            <div className={`p-4 rounded-xl border ${errorConflicts > 0 ? "bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-900" : "bg-green-50 dark:bg-green-950/20 border-green-200 dark:border-green-900"}`}>
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold flex items-center gap-2">
-                  {errorConflicts > 0
-                    ? <AlertTriangle className="w-4 h-4 text-red-500" />
-                    : <CheckCircle2 className="w-4 h-4 text-green-500" />
-                  }
-                  Conflicts
-                </span>
-                <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${errorConflicts > 0 ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400" : "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400"}`}>
-                  {errorConflicts > 0 ? `${errorConflicts} Errors` : "None"}
-                </span>
-              </div>
-              {errorConflicts > 0 && (
-                <Button variant="link" size="sm" onClick={() => navigate("/app/conflicts")} className="mt-1 p-0 h-auto text-xs text-red-500">
-                  View & Resolve →
-                </Button>
-              )}
-            </div>
-
-            {/* Summary Stats */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="p-3 rounded-xl bg-muted/30 border border-border text-center">
-                <p className="text-xl font-extrabold text-foreground">{semesters.reduce((a, s) => a + s.divisions.reduce((b, d) => b + d.studentCount, 0), 0)}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">Total Students</p>
-              </div>
-              <div className="p-3 rounded-xl bg-muted/30 border border-border text-center">
-                <p className="text-xl font-extrabold text-foreground">{subjects.filter(s => s.type === 'lab').length}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">Lab Subjects</p>
-              </div>
-            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {hasTimetable ? `${timetableEntries.length} lectures scheduled` : "Finish setup, then generate"}
+            </p>
           </div>
+
+          {(() => {
+            const iso = isoDate(new Date());
+            const absent = facultyAttendanceOn(faculty, iso, leaveEntries).filter(x => !x.present);
+            const weekday = weekdayOf(iso);
+            const uncovered = timetableEntries.filter(e => e.day === weekday && absent.some(a => a.faculty.id === e.facultyId)
+              && !substitutions.some(x => x.date === iso && x.entryId === e.id)).length;
+            return (
+              <button onClick={() => navigate("/app/leave")} className="w-full text-left p-4 rounded-2xl bg-card border border-border">
+                <span className="text-sm font-semibold flex items-center gap-2">
+                  <Users className="w-4 h-4 text-primary" /> Teachers today
+                </span>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {absent.length === 0
+                    ? "Everyone present."
+                    : `${absent.length} absent (${absent.map(a => a.faculty.name).slice(0, 3).join(", ")}${absent.length > 3 ? "…" : ""})${uncovered ? ` · ${uncovered} lecture(s) need a substitute` : ""}`}
+                </p>
+              </button>
+            );
+          })()}
+
+          <button
+            onClick={() => navigate("/app/conflicts")}
+            className={cn("w-full text-left p-4 rounded-2xl border",
+              errorConflicts > 0
+                ? "bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-900"
+                : "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900")}
+          >
+            <span className="text-sm font-semibold flex items-center gap-2">
+              {errorConflicts > 0
+                ? <AlertTriangle className="w-4 h-4 text-red-500" />
+                : <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+              {errorConflicts > 0 ? `${errorConflicts} clash${errorConflicts === 1 ? "" : "es"} to fix` : "No clashes"}
+            </span>
+            <p className="text-xs text-muted-foreground mt-1">
+              {errorConflicts > 0 ? "Open the conflict list to see what to change." : "No faculty, room or division is double-booked."}
+            </p>
+          </button>
         </motion.div>
       </div>
-
-      {/* Data Summary Table */}
-      {(faculty.length > 0 || subjects.length > 0) && (
-        <motion.div variants={itemVariants} className="bg-card border border-border rounded-2xl p-6 shadow-sm">
-          <h2 className="font-bold text-lg mb-5 flex items-center gap-2">
-            <Layers className="w-5 h-5 text-primary" />
-            Master Data Summary
-          </h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {[
-              { label: "Theory Subjects", value: subjects.filter(s => s.type === 'theory').length, color: "text-blue-600" },
-              { label: "Lab Subjects", value: subjects.filter(s => s.type === 'lab').length, color: "text-green-600" },
-              { label: "Lab Rooms", value: classrooms.filter(c => c.roomType === 'lab').length, color: "text-purple-600" },
-              { label: "Lecture Halls", value: classrooms.filter(c => c.roomType === 'classroom').length, color: "text-amber-600" },
-            ].map((item) => (
-              <div key={item.label} className="p-4 rounded-xl bg-muted/20 border border-border text-center">
-                <p className={`text-2xl font-extrabold ${item.color}`}>{item.value}</p>
-                <p className="text-xs text-muted-foreground mt-1">{item.label}</p>
-              </div>
-            ))}
-          </div>
-        </motion.div>
-      )}
     </motion.div>
   );
 };

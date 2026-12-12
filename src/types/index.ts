@@ -31,6 +31,10 @@ export interface CollegeConfig {
   semesterCount: number;
   divisionCount: number;
   isConfigured: boolean;
+  /** Different end time on some days, e.g. { Saturday: "13:00" } for a half day. */
+  dayEndTimes?: Record<string, string>;
+  /** College holidays (no lectures), ISO dates "2026-12-25". */
+  holidays?: { date: string; name: string }[];
 }
 
 // --- Faculty ---
@@ -67,6 +71,12 @@ export interface Subject {
   credits: number;
   type: 'theory' | 'lab' | 'seminar';
   year?: number;
+  /** Periods per session (2 = a practical runs as one 2-period block). Default 1. */
+  blockSize?: number;
+  /** Practical done separately by each batch of the division (B1, B2...). Default true for practicals when the division has batches. */
+  batchWise?: boolean;
+  /** One lecture for all matching divisions together (e.g. Div A + B in one hall). */
+  combined?: boolean;
 }
 
 // --- Classroom ---
@@ -88,6 +98,15 @@ export interface Division {
   name: string; // A, B, C
   studentCount: number;
   subjectIds: string[];
+  /** Fixed classroom for this division's theory lectures (capacity is not checked). */
+  homeClassroomId?: string;
+  /** Optional cap on lectures in one day for this division (e.g. 4). Empty = no cap. */
+  maxLecturesPerDay?: number;
+  /** Practical batches, e.g. ["B1","B2","B3"]. Batch practicals can run in different labs at the same time. */
+  batches?: string[];
+  /** This division's own hours, e.g. 09:00–13:00 (empty = whole college day). */
+  startTime?: string;
+  endTime?: string;
 }
 
 export interface Semester {
@@ -126,6 +145,20 @@ export interface TimetableEntry {
   isPublished?: boolean;
   isModified?: boolean;
   replacementFacultyId?: string;
+  /** Practical batch this entry is for (B1...). Empty = whole division. */
+  batch?: string;
+  /** Entries with the same groupKey are ONE lecture: a combined lecture (several divisions)
+   *  or the periods of one lab block. They never count as clashes with each other. */
+  groupKey?: string;
+}
+
+/** A substitute teacher for one lecture on one date (when the regular teacher is on leave). */
+export interface Substitution {
+  id: string;
+  date: string;              // ISO date
+  entryId: string;           // timetable entry (weekly template) being covered
+  originalFacultyId: string;
+  substituteFacultyId: string;
 }
 
 export interface TimetableCell {
@@ -266,6 +299,12 @@ export interface GenerationResult {
     conflictsFound: number;
     generatedAt: string;
   };
+  /** Subjects whose teacher was chosen automatically (subject teacher = Auto). */
+  autoAssignments?: { subject: string; division: string; faculty: string; facultyType: 'permanent' | 'visiting' }[];
+  /** Settings the generator adjusted automatically before running. */
+  adjustments?: string[];
+  /** Engine statistics: backtracking nodes, restarts, GA generations. */
+  engine?: { nodes: number; restarts: number; generations: number; placed: number; total: number; completeBySearch: boolean };
 }
 
 // --- Legacy support for existing types ---

@@ -1,19 +1,15 @@
 {
-  "name": "AttendEasy Campus Operations",
-  "short_name": "AttendEasy",
-  "description": "Modern timetable, attendance, and campus operations workspace.",
+  "name": "LJCCA Smart Timetable",
+  "short_name": "LJCCA",
+  "description": "Timetable, faculty leave and campus updates for LJCCA.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#10131a",
-  "theme_color": "#171c25",
+  "background_color": "#f3f4f9",
+  "theme_color": "#301c79",
   "orientation": "portrait-primary",
   "icons": [
-    {
-      "src": "/favicon.png",
-      "sizes": "any",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
   ]
 }

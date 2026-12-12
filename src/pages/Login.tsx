@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { BRAND, BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
 import { motion } from "framer-motion";
 import { useTimetableStore } from "@/store/timetableStore";
 import { Button } from "@/components/ui/button";
@@ -44,12 +45,14 @@ const Login = () => {
       toast.success(`Welcome back, ${user.name}`);
       navigate(user.role === "student" ? "/student" : "/app");
     } catch (backendError) {
-      // 2. If backend is unreachable, try local login
-      const isNetworkError = backendError instanceof Error &&
+      // 2. If backend is unreachable OR broken (5xx, e.g. database down), try local login
+      const status = (backendError as { status?: number })?.status;
+      const isNetworkError = (typeof status === "number" && status >= 500) ||
+        (backendError instanceof Error &&
         (backendError.message.includes("No response from server") ||
          backendError.message.includes("timeout") ||
          backendError.message.includes("Network Error") ||
-         backendError.message.includes("ECONNREFUSED"));
+         backendError.message.includes("ECONNREFUSED")));
 
       if (isNetworkError) {
         const localAccount = tryLocalLogin(email, password);
@@ -80,38 +83,51 @@ const Login = () => {
     }
   };
 
-  const handleQuickLogin = (quickEmail: string, role: "hod" | "faculty" | "student") => {
-    setEmail(quickEmail);
-    setPassword("local123");
+  // Local accounts sign in directly in offline mode (they are not real server accounts,
+  // so sending them to the backend would always fail with "Invalid email or password").
+  const handleQuickLogin = (quickEmail: string, _role: "hod" | "faculty" | "student") => {
+    const account = LOCAL_ACCOUNTS[quickEmail];
+    if (!account) return;
+    setCurrentUser({ id: account.id, name: account.name, email: quickEmail, role: account.role });
+    toast.success(`Welcome, ${account.name}! (Offline mode — data saved in this browser)`);
+    navigate(account.role === "student" ? "/student" : "/app");
   };
 
   return (
     <div className="login-page min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="login-grid absolute inset-0 -z-10" />
 
       <motion.div 
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5 }}
-        className="login-layout w-full max-w-5xl"
+        className="w-full max-w-5xl grid md:grid-cols-[1fr_minmax(360px,420px)] gap-6 md:gap-8 items-stretch"
       >
-        <section className="login-pitch">
-          <div className="login-pitch-top"><span className="login-live-dot" /> LJCCA / CAMPUS OS <span>03.01</span></div>
-          <div className="login-wireframe" aria-hidden="true">
-            <div className="wireframe-ring ring-one" /><div className="wireframe-ring ring-two" /><div className="wireframe-core"><Calendar size={32} /></div>
+        <section className="brand-hero relative overflow-hidden rounded-3xl p-8 md:p-10 hidden md:flex flex-col justify-between min-h-[520px]">
+          <div className="relative z-10 flex items-center gap-2 text-xs font-semibold tracking-[0.18em] text-white/70">
+            <span className="w-1.5 h-1.5 rounded-full bg-[hsl(350_85%_55%)]" /> {BRAND.short} · CAMPUS
           </div>
-          <div className="login-pitch-copy"><p className="login-kicker">COMMAND CENTER</p><h1>Make the<br /><span>day move.</span></h1><p>One precise workspace for timetables, people, rooms, and attendance.</p></div>
-          <div className="login-signal-row"><span><Activity size={14} /> network ready</span><span><ShieldCheck size={14} /> secure access</span></div>
+          <div className="relative z-10 flex flex-col items-center text-center gap-5">
+            <div className="rounded-[28px] bg-white/95 p-4 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.45)]">
+              <BrandLogo size={150} />
+            </div>
+            <div>
+              <h1 className="text-4xl font-extrabold tracking-tight">{collegeDisplayName(collegeConfig.collegeName)}</h1>
+              <p className="mt-2 text-white/75">Smart Timetable &amp; Attendance</p>
+            </div>
+          </div>
+          <div className="relative z-10 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-white/70">
+            <span className="inline-flex items-center gap-1.5"><Calendar size={14} /> Clash-free timetables</span>
+            <span className="inline-flex items-center gap-1.5"><ShieldCheck size={14} /> Secure access</span>
+            <span className="inline-flex items-center gap-1.5"><Activity size={14} /> Live updates</span>
+          </div>
         </section>
 
-        <div className="glass-card rounded-3xl p-8 shadow-2xl border-border/50 space-y-6">
+        <div className="glass-card rounded-3xl p-7 md:p-8 space-y-5 self-center w-full">
           <div className="text-center">
-            <div className="w-16 h-16 rounded-2xl gradient-primary mx-auto flex items-center justify-center shadow-lg mb-4">
-              <Calendar className="w-8 h-8 text-white" />
-            </div>
+            <BrandLogo size={72} className="mx-auto mb-3" />
             <h1 className="text-2xl font-bold tracking-tight mb-1">Welcome back</h1>
             <p className="text-muted-foreground text-sm">
-              Sign in to {collegeConfig.collegeName || "Smart Timetable System"}
+              Sign in to {collegeDisplayName(collegeConfig.collegeName)} Smart Timetable
             </p>
           </div>
 
@@ -213,7 +229,7 @@ const Login = () => {
                     ))}
                   </div>
                   <p className="text-xs text-muted-foreground text-center mt-1">
-                    Use any password (min 3 chars) with the above emails
+                    Click an account to open the app in offline mode
                   </p>
                 </div>
               </motion.div>

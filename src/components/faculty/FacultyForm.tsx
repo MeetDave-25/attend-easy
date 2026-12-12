@@ -157,12 +157,17 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="weeklyLoad">Weekly Lecture Limit</Label>
+          <Label htmlFor="weeklyLoad">{facultyType === "visiting" ? "Lectures they want per week (max)" : "Normal load (lectures per week)"}</Label>
           <Input 
             id="weeklyLoad" 
             type="number" 
             {...register("weeklyLoad", { required: true, min: 1, max: 60 })} 
           />
+          <p className="text-xs text-muted-foreground">
+            {facultyType === "visiting"
+              ? "Visiting faculty never get more than this. Raise it when they ask for more lectures."
+              : "Permanent faculty are given Auto subjects first, up to this load."}
+          </p>
         </div>
 
         <div className="space-y-2">

@@ -12,6 +12,7 @@ import ModernSplashScreen from "./components/shared/ModernSplashScreen";
 import ErrorBoundary from "./components/shared/ErrorBoundary";
 import { useTimetableStore } from "./store/timetableStore";
 import { syncAPI } from "./lib/api";
+import { LiveNotifications, runRemoteUpdate } from "./lib/liveNotifications";
 
 
 const queryClient = new QueryClient();
@@ -44,6 +45,8 @@ const App = () => {
 
   useEffect(() => {
     if (!currentUserId) return;
+    // Offline/local accounts have no server session — keep everything in this browser.
+    if (currentUserId.startsWith("local-")) return;
 
     let isDisposed = false;
     let isHydrated = false;
@@ -145,11 +148,12 @@ const App = () => {
           if (localRevision === revisionAtLoadStart && localRevision === lastSyncedRevision) {
             const { collegeConfig, ...sharedData } = remote;
             applyingRemoteState = true;
-            useTimetableStore.getState().hydrateSharedData({
+            // Marked as remote so new notifications from other users pop up live (toast + vibration + system tray).
+            void runRemoteUpdate(() => useTimetableStore.getState().hydrateSharedData({
               ...sharedData,
               notifications: remoteNotifications,
               ...(collegeConfig ? { collegeConfig } : {}),
-            });
+            }));
             applyingRemoteState = false;
             lastSyncedRevision = localRevision;
           }
@@ -201,6 +205,7 @@ const App = () => {
         <div className="app-container">
           <Toaster />
           <Sonner />
+          <LiveNotifications />
 
           {/* Cinematic Splash Screen — shown on every full page load */}
           <ErrorBoundary>

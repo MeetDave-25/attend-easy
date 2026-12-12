@@ -4,7 +4,8 @@ import { Subject } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, Edit2, Trash2, Filter } from "lucide-react";
+import { Search, Plus, Edit2, Trash2, Filter, BookOpen } from "lucide-react";
+import EmptyState from "@/components/shared/EmptyState";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -113,6 +114,17 @@ const SubjectManager = () => {
         </div>
       </div>
 
+      {subjects.length === 0 ? (
+        <EmptyState
+          icon={BookOpen}
+          title="Add your subjects"
+          description="For each subject, set its semester, division (or All), lectures per week, whether it needs a lab, and the faculty who teaches it."
+          addLabel="Add first subject"
+          onAdd={() => openForm()}
+          importMode="subjects"
+          tip="Add faculty first, so you can pick who teaches each subject."
+        />
+      ) : (
       <div className="bg-card border rounded-2xl overflow-hidden shadow-sm">
         <table className="data-table">
           <thead>
@@ -142,7 +154,7 @@ const SubjectManager = () => {
                     </Badge>
                   </td>
                   <td>{subject.lectureCountPerWeek}</td>
-                  <td>{assignedFaculty ? assignedFaculty.name : <span className="text-muted-foreground italic">Unassigned</span>}</td>
+                  <td>{assignedFaculty ? assignedFaculty.name : <span className="text-muted-foreground italic">Auto</span>}</td>
                   <td className="text-right">
                     <Button variant="ghost" size="icon" onClick={() => openForm(subject)}><Edit2 className="w-4 h-4 text-blue-500" /></Button>
                     <Button variant="ghost" size="icon" onClick={() => handleDelete(subject.id)}><Trash2 className="w-4 h-4 text-red-500" /></Button>
@@ -156,6 +168,7 @@ const SubjectManager = () => {
           </tbody>
         </table>
       </div>
+      )}
 
       <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
         <DialogContent className="max-w-md">
@@ -197,17 +210,47 @@ const SubjectManager = () => {
                 <Label>Required Lectures Per Week</Label>
                 <Input type="number" value={formData.lectureCountPerWeek} onChange={e => setFormData({...formData, lectureCountPerWeek: parseInt(e.target.value)})} />
               </div>
+              <div className="space-y-2">
+                <Label>Session length</Label>
+                <Select value={String(formData.blockSize || 1)} onValueChange={v => setFormData({ ...formData, blockSize: Number(v) })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1">1 period (normal lecture)</SelectItem>
+                    <SelectItem value="2">2 periods back-to-back (lab block)</SelectItem>
+                    <SelectItem value="3">3 periods back-to-back</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">Lectures per week counts periods: 4 with a 2-period block = 2 sessions.</p>
+              </div>
+              <div className="space-y-2 col-span-2 flex flex-col gap-2">
+                <label className="flex items-start gap-2 text-sm cursor-pointer">
+                  <input type="checkbox" className="mt-1 accent-primary" checked={formData.batchWise !== false}
+                    onChange={e => setFormData({ ...formData, batchWise: e.target.checked })} />
+                  <span>
+                    <span className="font-medium">Practical per batch</span>
+                    <span className="block text-xs text-muted-foreground">For practicals in divisions that have batches (B1, B2…): each batch gets its own session.</span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-sm cursor-pointer">
+                  <input type="checkbox" className="mt-1 accent-primary" checked={!!formData.combined}
+                    onChange={e => setFormData({ ...formData, combined: e.target.checked })} />
+                  <span>
+                    <span className="font-medium">Combined lecture</span>
+                    <span className="block text-xs text-muted-foreground">All divisions of this subject sit together (e.g. Div A + B in a seminar hall), one teacher, same time.</span>
+                  </span>
+                </label>
+              </div>
               <div className="space-y-2 col-span-2 pt-2 border-t border-border">
                 <Label className="flex items-center gap-1.5">
-                  Assigned Faculty
-                  <span className="ml-1 text-xs font-normal text-muted-foreground">(strict — only this teacher will ever be scheduled)</span>
+                  Teacher
+                  <span className="ml-1 text-xs font-normal text-muted-foreground">(pick one to fix it, or leave on Auto)</span>
                 </Label>
                 <Select value={formData.facultyId || "none"} onValueChange={v => setFormData({...formData, facultyId: v === "none" ? undefined : v})}>
-                  <SelectTrigger className={!formData.facultyId ? "border-amber-500/40" : "border-green-500/40"}>
+                  <SelectTrigger>
                     <SelectValue placeholder="Select faculty" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">⚠ Unassigned — any eligible faculty</SelectItem>
+                    <SelectItem value="none">Auto — best available teacher</SelectItem>
                     {faculty.filter(f => f.status === "active").map(f => (
                       <SelectItem key={f.id} value={f.id}>
                         {f.name} {f.type === "visiting" ? "(Visiting)" : ""}
@@ -215,11 +258,11 @@ const SubjectManager = () => {
                     ))}
                   </SelectContent>
                 </Select>
-                {!formData.facultyId && (
-                  <p className="text-xs text-amber-600 dark:text-amber-400">
-                    ⚠ No faculty assigned — for best results, assign a specific faculty to each subject.
-                  </p>
-                )}
+                <p className="text-xs text-muted-foreground">
+                  {formData.facultyId
+                    ? "Only this teacher will teach this subject."
+                    : "The generator picks one teacher per division from those who can teach it (set in Faculty → Subjects can teach). Permanent faculty are used first; visiting faculty only up to the lectures they asked for."}
+                </p>
               </div>
             </div>
             <DialogFooter className="mt-6">

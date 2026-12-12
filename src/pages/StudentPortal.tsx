@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  GraduationCap,
   Calendar,
   CheckCircle2,
   User,
@@ -15,6 +14,9 @@ import { cn } from "@/lib/utils";
 import { authAPI, studentsAPI } from "@/lib/api";
 import { useTimetableStore } from "@/store/timetableStore";
 import { notificationsForUser } from "@/lib/notifications";
+import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
+import { dateOfWeekdayThisWeek, lectureStateOn } from "@/lib/dailyStatus";
+import { NotificationPermissionButton } from "@/lib/liveNotifications";
 
 type View = "home" | "schedule" | "notifications";
 
@@ -41,6 +43,7 @@ const StudentPortal = () => {
   const {
     setCurrentUser, currentUser, timetableEntries, subjects, classrooms,
     semesters, timeSlots, collegeConfig, notifications, markNotificationRead,
+    leaveEntries, substitutions, faculty,
   } = useTimetableStore();
   const authUser = currentUser || authAPI.getCurrentUser();
   const todayName = now.toLocaleDateString("en-US", { weekday: "long" });
@@ -130,8 +133,16 @@ const StudentPortal = () => {
     const subject = subjects.find((item) => item.id === entry?.subjectId);
     const room = classrooms.find((item) => item.id === entry?.classroomId);
     const isBreak = slot.slotType === "break" || slot.slotType === "lunch";
-    const roomDisplay = room?.roomNumber ? `Room ${room.roomNumber}` : entry ? "Room not assigned yet" : "â€”";
+    const roomDisplay = room?.roomNumber ? `Room ${room.roomNumber}` : entry ? "Room not assigned yet" : "—";
+    // This week's real status: teacher on leave → cancelled, or covered by a substitute.
+    const st = entry ? lectureStateOn(entry, dateOfWeekdayThisWeek(selectedDay, now), { leaves: leaveEntries, substitutions, config: collegeConfig }) : { state: "normal" as const };
+    const statusText = st.state === "cancelled" ? "Cancelled — teacher on leave"
+      : st.state === "holiday" ? `Holiday — ${st.name}`
+      : st.state === "substitute" ? `Substitute: ${faculty.find((f) => f.id === st.substituteId)?.name || "another teacher"}`
+      : "";
     return {
+      statusText,
+      cancelled: st.state === "cancelled" || st.state === "holiday",
       time: slot.startTime,
       endTime: slot.endTime,
       roomDisplay,
@@ -165,8 +176,8 @@ const StudentPortal = () => {
       className="space-y-6"
     >
       {/* Header */}
-      <div className="gradient-hero p-6 rounded-2xl text-primary-foreground">
-        <div className="flex items-center gap-4">
+      <div className="brand-hero relative overflow-hidden p-6 rounded-2xl">
+        <div className="relative z-10 flex items-center gap-4">
           <div className="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center">
             <User className="w-8 h-8" />
           </div>
@@ -350,7 +361,7 @@ const StudentPortal = () => {
         </div>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="flex flex-wrap gap-2">
         {availableDays.map((day) => (
           <Button
             key={day}
@@ -399,10 +410,14 @@ const StudentPortal = () => {
               <div className="flex-1">
                 <p className={cn(
                   "font-semibold",
-                  isBreak && "text-muted-foreground"
+                  isBreak && "text-muted-foreground",
+                  slot.cancelled && "line-through opacity-60"
                 )}>
                   {slot.subject}
                 </p>
+                {slot.statusText && (
+                  <p className={cn("mt-0.5 text-xs font-semibold", slot.cancelled ? "text-[hsl(350_80%_44%)]" : "text-amber-700 dark:text-amber-400")}>{slot.statusText}</p>
+                )}
                 {!isBreak && slot.hasLecture && (
                   <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-primary"><MapPin className="h-4 w-4" />{slot.roomDisplay}</p>
                 )}
@@ -463,17 +478,19 @@ const StudentPortal = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="max-w-md mx-auto p-4 pb-8">
+    <div className="portal">
+      <div className="max-w-xl mx-auto p-4 pb-8">
         {/* App Header */}
         {currentView === "home" && (
-          <div className="flex items-center justify-center gap-2 py-4 mb-2">
-            <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center">
-              <GraduationCap className="w-5 h-5 text-primary-foreground" />
+          <div className="flex items-center justify-center gap-3 py-4 mb-1">
+            <BrandLogo size={44} />
+            <div className="leading-tight">
+              <p className="font-extrabold text-lg tracking-tight">{collegeDisplayName(collegeConfig.collegeName)}</p>
+              <p className="text-xs text-muted-foreground">Student Portal</p>
             </div>
-            <span className="font-bold text-lg">AttendEase</span>
           </div>
         )}
+        {currentView === "home" && <div className="flex justify-center mb-3"><NotificationPermissionButton /></div>}
 
         {renderContent()}
       </div>

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Search, Plus, Edit2, Trash2, Mail, Briefcase, Filter, Users } from "lucide-react";
+import EmptyState from "@/components/shared/EmptyState";
 import { toast } from "sonner";
 import { STATUS_COLORS } from "@/lib/utils";
 import FacultyForm from "./FacultyForm";
@@ -123,7 +124,20 @@ const FacultyManager = () => {
             </div>
           </div>
         ))}
-        {filteredFaculty.length === 0 && (
+        {faculty.length === 0 && (
+          <div className="col-span-full">
+            <EmptyState
+              icon={Users}
+              title="Add your faculty members"
+              description="Add each teacher with their department, daily lecture limit and weekly load. You can type them in one by one or upload an Excel sheet."
+              addLabel="Add first faculty"
+              onAdd={() => { setEditingFaculty(undefined); setIsFormOpen(true); }}
+              importMode="faculty"
+              tip="Tip: in Import from Excel, download the template, fill it in, and upload it."
+            />
+          </div>
+        )}
+        {faculty.length > 0 && filteredFaculty.length === 0 && (
           <div className="col-span-full py-12 text-center text-muted-foreground glass-card rounded-2xl">
             <Users className="w-12 h-12 mx-auto mb-3 opacity-20" />
             <p className="text-lg font-medium">No faculty members found</p>

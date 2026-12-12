@@ -3,10 +3,11 @@ import { persist } from 'zustand/middleware';
 import {
   CollegeConfig, Faculty, Subject, Classroom, Semester, Division,
   TimeSlot, TimetableEntry, Conflict, Request, Notification, User,
-  LeaveEntry, GenerationResult,
+  LeaveEntry, GenerationResult, Substitution,
 } from '@/types';
 import { generateId } from '@/lib/utils';
 import { detectConflicts } from '@/lib/scheduler';
+import { storeRef } from '@/lib/capacity';
 
 interface TimetableState {
   // Auth
@@ -34,6 +35,7 @@ interface TimetableState {
   // Requests & Leave
   requests: Request[];
   leaveEntries: LeaveEntry[];
+  substitutions: Substitution[];
 
   // Notifications
   notifications: Notification[];
@@ -88,7 +90,8 @@ interface TimetableState {
   // Actions — Timetable
   setTimetableEntries: (entries: TimetableEntry[]) => void;
   updateTimetableEntry: (id: string, updates: Partial<TimetableEntry>) => void;
-  moveTimetableEntry: (entryId: string, newDay: string, newTimeSlotId: string) => void;
+  /** Moves a lecture only if it creates no clash; returns why not otherwise. */
+  moveTimetableEntry: (entryId: string, newDay: string, newTimeSlotId: string) => { ok: boolean; reason?: string };
   deleteTimetableEntry: (id: string) => void;
   publishTimetable: () => void;
   unpublishTimetable: () => void;
@@ -113,6 +116,9 @@ interface TimetableState {
 
   // Actions — Leave
   addLeave: (leave: Omit<LeaveEntry, 'id'>) => void;
+  deleteLeave: (id: string) => void;
+  addSubstitution: (sub: Omit<Substitution, 'id'>) => void;
+  removeSubstitution: (id: string) => void;
   updateLeave: (id: string, updates: Partial<LeaveEntry>) => void;
 
   // Actions — Notifications
@@ -165,6 +171,7 @@ export const useTimetableStore = create<TimetableState>()(
       conflicts: [],
       requests: [],
       leaveEntries: [],
+      substitutions: [],
       notifications: [],
       isGenerating: false,
       activeView: 'weekly',
@@ -275,7 +282,11 @@ export const useTimetableStore = create<TimetableState>()(
       moveTimetableEntry: (entryId, newDay, newTimeSlotId) => {
         const { timeSlots, timetableEntries, faculty, classrooms, subjects, semesters, collegeConfig } = get();
         const newSlot = timeSlots.find(ts => ts.id === newTimeSlotId && ts.day === newDay);
-        if (!newSlot) return;
+        if (!newSlot) return { ok: false, reason: 'That period does not exist.' };
+        if (newSlot.slotType === 'lunch' || newSlot.slotType === 'break') return { ok: false, reason: 'Lectures cannot be moved into a break.' };
+        const moving = timetableEntries.find(e => e.id === entryId);
+        if (!moving) return { ok: false, reason: 'Lecture not found.' };
+        if (moving.groupKey) return { ok: false, reason: 'This is part of a lab block or combined lecture. Regenerate the timetable to move it.' };
 
         const updatedEntries = timetableEntries.map(entry => {
           if (entry.id === entryId) {
@@ -291,7 +302,11 @@ export const useTimetableStore = create<TimetableState>()(
         });
 
         const newConflicts = detectConflicts(updatedEntries, faculty, classrooms, subjects, semesters, collegeConfig);
+        // Block the move if it creates a clash for this lecture (teacher, room or division busy).
+        const clash = newConflicts.find(c => c.severity === 'error' && c.affectedEntries.includes(entryId));
+        if (clash) return { ok: false, reason: clash.description };
         set({ timetableEntries: updatedEntries, conflicts: newConflicts });
+        return { ok: true };
       },
       deleteTimetableEntry: (id) =>
         set((s) => ({ timetableEntries: s.timetableEntries.filter((e) => e.id !== id) })),
@@ -349,6 +364,17 @@ export const useTimetableStore = create<TimetableState>()(
         set((s) => ({
           leaveEntries: s.leaveEntries.map((l) => (l.id === id ? { ...l, ...updates } : l)),
         })),
+      deleteLeave: (id) =>
+        set((s) => ({ leaveEntries: s.leaveEntries.filter((l) => l.id !== id) })),
+      addSubstitution: (sub) =>
+        set((s) => ({
+          substitutions: [
+            ...s.substitutions.filter((x) => !(x.date === sub.date && x.entryId === sub.entryId)),
+            { ...sub, id: generateId() },
+          ],
+        })),
+      removeSubstitution: (id) =>
+        set((s) => ({ substitutions: s.substitutions.filter((x) => x.id !== id) })),
 
       // Notifications
       addNotification: (notif) =>
@@ -450,6 +476,7 @@ export const useTimetableStore = create<TimetableState>()(
           generationResult: null,
           requests: [],
           leaveEntries: [],
+      substitutions: [],
           notifications: []
         });
       }
@@ -469,6 +496,7 @@ export const useTimetableStore = create<TimetableState>()(
         isPublished: state.isPublished,
         requests: state.requests,
         leaveEntries: state.leaveEntries,
+        substitutions: state.substitutions,
         notifications: state.notifications,
         generationResult: state.generationResult,
         conflicts: state.conflicts,
@@ -476,3 +504,6 @@ export const useTimetableStore = create<TimetableState>()(
     }
   )
 );
+
+// Lets lib/capacity apply automatic fixes to the store.
+storeRef.current = useTimetableStore;

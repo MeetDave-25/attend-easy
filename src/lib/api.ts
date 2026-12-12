@@ -87,7 +87,8 @@ api.interceptors.response.use(
             const errData = error.response.data as any;
 
             // Handle 401 Unauthorized
-            if (error.response.status === 401) {
+            // (Background sync must never kick the user out; it just fails quietly.)
+            if (error.response.status === 401 && !isSyncCall) {
                 localStorage.removeItem('token');
                 localStorage.removeItem('user');
                 if (!window.location.pathname.includes('/login')) {
@@ -95,7 +96,9 @@ api.interceptors.response.use(
                 }
             }
 
-            throw new Error(errData?.error?.message || errData?.message || 'Server error occurred');
+            const apiError = new Error(errData?.error?.message || errData?.message || 'Server error occurred') as Error & { status?: number };
+            apiError.status = error.response.status;
+            throw apiError;
         } else if (error.request) {
             // Network error — backend unreachable. Only warn for non-sync calls.
             if (!isSyncCall) console.warn('Network error (backend unreachable):', error.message);

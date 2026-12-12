@@ -4,7 +4,8 @@ import { Classroom } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, Edit2, Trash2 } from "lucide-react";
+import { Search, Plus, Edit2, Trash2, Building2 } from "lucide-react";
+import EmptyState from "@/components/shared/EmptyState";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -68,6 +69,17 @@ const ClassroomManager = () => {
         </Button>
       </div>
 
+      {classrooms.length === 0 && (
+        <EmptyState
+          icon={Building2}
+          title="Add your classrooms and labs"
+          description="Add every room number your department uses. Mark practical rooms as Lab. Later, give each division its own home classroom."
+          addLabel="Add first room"
+          onAdd={() => openForm()}
+          importMode="classrooms"
+        />
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-6">
         {filteredRooms.map((room) => (
           <div key={room.id} className="glass-card rounded-2xl p-6 group">
@@ -93,6 +105,12 @@ const ClassroomManager = () => {
                  <span className="text-muted-foreground">Capacity</span>
                  <span className="font-medium">{room.capacity} students</span>
                </div>
+               {room.block && (
+                 <div className="flex justify-between text-sm">
+                   <span className="text-muted-foreground">Building</span>
+                   <span className="font-medium">{room.block}</span>
+                 </div>
+               )}
                <div className="flex justify-between text-sm">
                  <span className="text-muted-foreground">Floor</span>
                  <span className="font-medium">{room.floor || '-'}</span>
@@ -129,6 +147,11 @@ const ClassroomManager = () => {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-2 col-span-2">
+                <Label>Building / block (optional)</Label>
+                <Input placeholder="e.g. Main, Annex, Block B" value={formData.block || ""} onChange={e => setFormData({ ...formData, block: e.target.value || undefined })} />
+                <p className="text-xs text-muted-foreground">Teachers are kept from rushing between buildings for back-to-back lectures.</p>
               </div>
               <div className="space-y-2 col-span-2">
                 <Label>Status</Label>

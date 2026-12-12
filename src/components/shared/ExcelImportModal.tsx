@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import * as XLSX from "xlsx";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTimetableStore } from "@/store/timetableStore";
@@ -6,16 +6,18 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Faculty, Subject, Classroom, Semester, Division } from "@/types";
 import { generateId } from "@/lib/utils";
+import { normalizePersonName } from "@/lib/capacity";
 import {
   Upload, X, CheckCircle2, AlertCircle, FileSpreadsheet, Download, Loader2
 } from "lucide-react";
 
+import type { ImportMode } from "@/store/uiStore";
+
 interface ImportModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialMode?: ImportMode;
 }
-
-type ImportMode = "faculty" | "subjects" | "classrooms" | "semesters";
 type ExcelCell = string | number | boolean | Date | null | undefined;
 type ExcelRow = Record<string, ExcelCell>;
 
@@ -31,6 +33,12 @@ const normalizeRows = (rows: ExcelRow[]) => rows.map((row, index) => {
   (normalized as any).__rowNum__ = index + 2; // +2 because sheet data is 1-indexed and headers are row 1
   return normalized;
 });
+
+const isYes = (value: string, fallback = false) => {
+  const v = value.trim().toLowerCase();
+  if (!v) return fallback;
+  return ["yes", "y", "true", "1", "combined", "batch", "per batch"].includes(v);
+};
 
 const readCell = (row: Record<string, ExcelCell>, aliases: string[], fallback = "") => {
   for (const alias of aliases) {
@@ -67,7 +75,7 @@ const normalizeSubjectType = (value: string): Subject["type"] => {
 
 const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, string>[] }> = {
   faculty: {
-    headers: ["Name", "Email", "Phone", "Department", "Designation", "Weekly Load", "Daily Load", "Status"],
+    headers: ["Name", "Email", "Phone", "Department", "Designation", "Type (permanent/visiting)", "Weekly Load", "Daily Load", "Status"],
     sample: [
       {
         Name: "Dr. Ramesh Kumar",
@@ -75,6 +83,7 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
         Phone: "9876543210",
         Department: "Computer Science",
         Designation: "Professor",
+        "Type (permanent/visiting)": "permanent",
         "Weekly Load": "18",
         "Daily Load": "4",
         Status: "active",
@@ -85,6 +94,7 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
         Phone: "9123456780",
         Department: "Mathematics",
         Designation: "Associate Professor",
+        "Type (permanent/visiting)": "visiting",
         "Weekly Load": "16",
         "Daily Load": "4",
         Status: "active",
@@ -92,7 +102,7 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
     ],
   },
   subjects: {
-    headers: ["Name", "Code", "Year", "Semester", "Division", "Type", "Lectures Per Week", "Theory Hours", "Lab Hours", "Credits"],
+    headers: ["Name", "Code", "Year", "Semester", "Division", "Type", "Lectures Per Week", "Teacher", "Session Length", "Combined", "Per Batch", "Theory Hours", "Lab Hours", "Credits"],
     sample: [
       {
         Name: "Data Structures",
@@ -102,6 +112,10 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
         Division: "A",
         Type: "theory",
         "Lectures Per Week": "4",
+        Teacher: "",
+        "Session Length": "1",
+        Combined: "no",
+        "Per Batch": "yes",
         "Theory Hours": "4",
         "Lab Hours": "0",
         Credits: "4",
@@ -114,6 +128,10 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
         Division: "A",
         Type: "lab",
         "Lectures Per Week": "2",
+        Teacher: "",
+        "Session Length": "2",
+        Combined: "no",
+        "Per Batch": "yes",
         "Theory Hours": "0",
         "Lab Hours": "4",
         Credits: "2",
@@ -142,13 +160,14 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
     ],
   },
   semesters: {
-    headers: ["Semester Number", "Year", "Division Names (comma-separated)", "Student Count Per Division"],
+    headers: ["Semester Number", "Year", "Division Names (comma-separated)", "Student Count Per Division", "Batches (comma-separated)"],
     sample: [
       {
         "Semester Number": "3",
         Year: "2",
         "Division Names (comma-separated)": "A,B,C",
         "Student Count Per Division": "60",
+        "Batches (comma-separated)": "B1,B2,B3",
       },
     ],
   },
@@ -161,8 +180,11 @@ const TABS: { id: ImportMode; label: string; color: string }[] = [
   { id: "semesters", label: "Semesters", color: "bg-amber-500" },
 ];
 
-const ExcelImportModal = ({ isOpen, onClose }: ImportModalProps) => {
-  const [activeTab, setActiveTab] = useState<ImportMode>("faculty");
+const ExcelImportModal = ({ isOpen, onClose, initialMode }: ImportModalProps) => {
+  const [activeTab, setActiveTab] = useState<ImportMode>(initialMode ?? "faculty");
+  useEffect(() => {
+    if (isOpen && initialMode) setActiveTab(initialMode);
+  }, [isOpen, initialMode]);
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [preview, setPreview] = useState<ExcelRow[] | null>(null);
@@ -257,6 +279,7 @@ const ExcelImportModal = ({ isOpen, onClose }: ImportModalProps) => {
             unavailableSlots: [],
             weeklyLoad: readNumber(r, ["Weekly Load", "Weekly Lectures", "Max Lectures Per Week"], 18),
             dailyLoad: readNumber(r, ["Daily Load", "Daily Lectures", "Max Lectures Per Day"], 4),
+            type: /visit/i.test(readCell(r, ["Type (permanent/visiting)", "Type", "Faculty Type"])) ? "visiting" : "permanent",
             status: normalizeStatus(readCell(r, ["Status"]), ["active", "inactive", "on-leave"], "active") as Faculty["status"],
           };
         });
@@ -286,6 +309,15 @@ const ExcelImportModal = ({ isOpen, onClose }: ImportModalProps) => {
             division: readCell(r, ["Division", "Div"], "All"),
             type,
             lectureCountPerWeek: readNumber(r, ["Lectures Per Week", "Lecture Count Per Week", "Weekly Lectures"], 3),
+            // Teacher by name: "Prof. Vikas Sir" matches the faculty record "VIKAS"
+            facultyId: (() => {
+              const teacher = normalizePersonName(readCell(r, ["Teacher", "Faculty", "Teacher Name", "Faculty Name"]));
+              if (!teacher) return undefined;
+              return useTimetableStore.getState().faculty.find(f => normalizePersonName(f.name) === teacher)?.id;
+            })(),
+            blockSize: Math.max(1, Math.min(3, readNumber(r, ["Session Length", "Block Size", "Periods Per Session"], 1))),
+            combined: isYes(readCell(r, ["Combined", "Combined Lecture"])),
+            batchWise: isYes(readCell(r, ["Per Batch", "Batch Wise", "Batchwise"]), true),
             theoryHours: readNumber(r, ["Theory Hours"], 3),
             labHours: readNumber(r, ["Lab Hours"], 0),
             credits: readNumber(r, ["Credits"], 3),
@@ -325,6 +357,7 @@ const ExcelImportModal = ({ isOpen, onClose }: ImportModalProps) => {
             id: generateId(), name, semesterId: semId,
             studentCount: readNumber(r, ["Student Count Per Division", "Student Count", "Students"], 60),
             subjectIds: [],
+            batches: readCell(r, ["Batches (comma-separated)", "Batches"]).split(",").map(b => b.trim()).filter(Boolean),
           }));
           return { number: semNum, year, isActive: true, divisions };
         });

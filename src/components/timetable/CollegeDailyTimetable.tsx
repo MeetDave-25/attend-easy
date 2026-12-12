@@ -3,6 +3,7 @@ import { useTimetableStore } from "@/store/timetableStore";
 import { TimetableEntry } from "@/types";
 import { formatTime } from "@/lib/utils";
 import CellDetailModal from "./CellDetailModal";
+import { dateOfWeekdayThisWeek, lectureStateOn } from "@/lib/dailyStatus";
 
 interface CollegeDailyTimetableProps {
   viewType: "student" | "faculty";
@@ -19,7 +20,8 @@ const CollegeDailyTimetable = ({
   divisionFilterId = "all",
   facultyFilterId = "all",
 }: CollegeDailyTimetableProps) => {
-  const { timetableEntries, timeSlots, semesters, subjects, faculty, classrooms } = useTimetableStore();
+  const { timetableEntries, timeSlots, semesters, subjects, faculty, classrooms, leaveEntries, substitutions, collegeConfig } = useTimetableStore();
+  const weekDate = dateOfWeekdayThisWeek(day);
   const [selectedEntry, setSelectedEntry] = useState<TimetableEntry | null>(null);
 
   const semester = semesters.find((item) => item.id === semesterId);
@@ -44,8 +46,23 @@ const CollegeDailyTimetable = ({
     return <div className="p-6 text-sm text-muted-foreground">No divisions are available for this timetable.</div>;
   }
 
-  const getEntry = (slotId: string, divisionId: string) =>
-    entriesForDay.find((entry) => entry.timeSlotId === slotId && entry.divisionId === divisionId);
+  /** All lectures of a division in a period (several when batches run parallel practicals). */
+  const getEntries = (slotId: string, divisionId: string) =>
+    entriesForDay.filter((entry) => entry.timeSlotId === slotId && entry.divisionId === divisionId)
+      .sort((a, b) => (a.batch || "").localeCompare(b.batch || ""));
+  const getEntry = (slotId: string, divisionId: string) => getEntries(slotId, divisionId)[0];
+
+  // Show only the part of the day that is used: from the first lecture to the last one.
+  const usedIdx = slots
+    .map((slot, i) => (divisions.some((d) => getEntry(slot.id, d.id)) ? i : -1))
+    .filter((i) => i >= 0);
+  const visibleSlots = usedIdx.length
+    ? slots.slice(Math.min(...usedIdx), Math.max(...usedIdx) + 1)
+    : [];
+
+  if (visibleSlots.length === 0) {
+    return <div className="p-8 text-center text-sm text-muted-foreground">No lectures on {day} for this selection.</div>;
+  }
 
   return (
     <>
@@ -67,7 +84,7 @@ const CollegeDailyTimetable = ({
             </tr>
           </thead>
           <tbody>
-            {slots.map((slot) => {
+            {visibleSlots.map((slot) => {
               const isBreak = slot.slotType === "break" || slot.slotType === "lunch";
               return (
                 <tr key={slot.id}>
@@ -81,25 +98,61 @@ const CollegeDailyTimetable = ({
                       {slot.slotType === "lunch" ? "Lunch Break" : "Break"}
                     </td>
                   ) : divisions.map((division) => {
-                    const entry = getEntry(slot.id, division.id);
+                    const cellEntries = getEntries(slot.id, division.id);
+                    const entry = cellEntries[0];
                     if (!entry) return <td key={division.id} className="h-24 border border-border bg-background" />;
+                    if (cellEntries.length > 1) {
+                      return (
+                        <td key={division.id} className="h-24 border border-border p-1.5 align-middle">
+                          <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.min(cellEntries.length, 3)}, minmax(0, 1fr))` }}>
+                            {cellEntries.map((e) => {
+                              const sub = subjects.find((item) => item.id === e.subjectId);
+                              const t = faculty.find((item) => item.id === e.facultyId);
+                              const rm = classrooms.find((item) => item.id === e.classroomId);
+                              return (
+                                <button key={e.id} type="button" onClick={() => setSelectedEntry(e)}
+                                  className="rounded-md bg-muted/40 p-1.5 text-center text-xs hover:bg-primary/10">
+                                  <span className="block font-bold">{e.batch || "All"}</span>
+                                  {viewType !== "student" && <span className="block truncate">{sub?.name}</span>}
+                                  {viewType !== "student" && <span className="block truncate text-muted-foreground">{t?.name}</span>}
+                                  <span className="block text-muted-foreground">{rm?.roomNumber}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      );
+                    }
 
                     const subject = subjects.find((item) => item.id === entry.subjectId);
                     const teacher = faculty.find((item) => item.id === entry.facultyId);
                     const room = classrooms.find((item) => item.id === entry.classroomId);
+                    // This week's real status: teacher on leave → removed, unless a substitute takes it.
+                    const st = lectureStateOn(entry, weekDate, { leaves: leaveEntries, substitutions, config: collegeConfig });
+                    const subName = st.state === "substitute" ? faculty.find((f) => f.id === st.substituteId)?.name : undefined;
                     return (
-                      <td key={division.id} className="h-24 border border-border p-2 align-middle">
+                      <td key={division.id} className={`h-24 border border-border p-2 align-middle ${st.state === "cancelled" || st.state === "holiday" ? "bg-red-50/60 dark:bg-red-950/20" : ""}`}>
                         <button
                           type="button"
                           onClick={() => setSelectedEntry(entry)}
                           className="h-full w-full rounded-lg p-2 text-center transition-colors hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-primary/40"
                         >
-                          {viewType === "student" ? (
-                            <span className="text-base font-semibold">Room No. {room?.roomNumber || "—"}</span>
+                          {st.state === "cancelled" || st.state === "holiday" ? (
+                            <span className="block space-y-1">
+                              <span className="block font-semibold line-through opacity-60">{subject?.name || "Subject"}</span>
+                              <span className="block text-xs font-semibold text-[hsl(350_80%_44%)]">{st.state === "holiday" ? `Holiday · ${st.name}` : `Removed · ${teacher?.name || "teacher"} absent`}</span>
+                            </span>
+                          ) : viewType === "student" ? (
+                            <span className="block">
+                              <span className="text-base font-semibold">Room No. {room?.roomNumber || "—"}</span>
+                              {subName && <span className="block text-xs text-amber-700 dark:text-amber-400">Substitute: {subName}</span>}
+                            </span>
                           ) : (
                             <span className="block space-y-1">
-                              <span className="block font-bold leading-tight">{subject?.name || "Subject"}</span>
-                              <span className="block text-xs text-muted-foreground">{teacher?.name || "Teacher not assigned"}</span>
+                              <span className="block font-bold leading-tight">{subject?.name || "Subject"}{entry.batch ? ` · ${entry.batch}` : ""}</span>
+                              <span className="block text-xs text-muted-foreground">
+                                {subName ? <><span className="line-through">{teacher?.name}</span> → <span className="font-semibold text-amber-700 dark:text-amber-400">{subName}</span></> : (teacher?.name || "Teacher not assigned")}
+                              </span>
                               <span className="block text-xs text-muted-foreground">Room No. {room?.roomNumber || "—"}</span>
                             </span>
                           )}

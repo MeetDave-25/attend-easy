@@ -1,82 +1,43 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  LayoutDashboard, Users, BookOpen, Building2, GraduationCap,
-  Clock, Settings, Calendar, AlertTriangle, Download,
-  Bell, ChevronRight, LogOut, Menu, X, Zap, UserCheck,
-  BarChart3, Search, Command, PanelLeftClose, PanelLeftOpen
+  LayoutDashboard, Calendar, AlertTriangle, Download, Bell, LogOut, Menu, X, Zap,
+  PanelLeftClose, PanelLeftOpen, Check, FileSpreadsheet, Moon, Sun, BarChart3, UserCheck,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTimetableStore } from "@/store/timetableStore";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { getInitials } from "@/lib/utils";
 import { notificationsForUser } from "@/lib/notifications";
+import { useSetupSteps } from "@/lib/setupSteps";
 import { toast } from "sonner";
 import { NavLink } from "../NavLink";
+import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
 
 interface SidebarProps {
   onOpenImport?: () => void;
 }
 
-const navGroups = [
-    {
-        label: "Overview",
-        items: [
-            { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-        ],
-    },
-    {
-        label: "Master Data",
-        items: [
-            { id: "faculty", label: "Faculty", icon: Users, roles: ["hod"] },
-            { id: "subjects", label: "Subjects", icon: BookOpen, roles: ["hod"] },
-            { id: "classrooms", label: "Classrooms", icon: Building2, roles: ["hod"] },
-            { id: "semesters", label: "Semesters & Divisions", icon: GraduationCap, roles: ["hod"] },
-            { id: "timeslots", label: "Lecture Slots", icon: Clock, roles: ["hod"] },
-        ],
-    },
-    {
-        label: "Timetable",
-        items: [
-            { id: "generator", label: "Timetable Generator", icon: Zap, roles: ["hod"] },
-            { id: "wizard", label: "Timetable Wizard", icon: Zap, roles: ["hod"] },
-            { id: "timetable", label: "View Timetable", icon: Calendar },
-            { id: "conflicts", label: "Conflict Checker", icon: AlertTriangle, roles: ["hod"] },
-            { id: "search", label: "Search", icon: Search },
-        ],
-    },
-    {
-        label: "Management",
-        items: [
-            { id: "requests", label: "Faculty Requests", icon: UserCheck, roles: ["hod", "faculty"] },
-            { id: "leave", label: "Leave Management", icon: Calendar, roles: ["hod", "faculty"] },
-            { id: "notifications", label: "Notifications", icon: Bell },
-        ],
-    },
-    {
-        label: "Reports",
-        items: [
-            { id: "reports", label: "Reports", icon: BarChart3, roles: ["hod"] },
-            { id: "downloads", label: "Downloads", icon: Download },
-        ],
-    },
-    {
-        label: "Configuration",
-        items: [
-            { id: "settings", label: "College Settings", icon: Settings, roles: ["hod"] },
-        ],
-    },
-];
+interface Item {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  roles?: string[];
+  badge?: number;
+  badgeTone?: "red" | "muted";
+}
 
 const Sidebar = ({ onOpenImport }: SidebarProps) => {
   const [isOpen, setIsOpen] = useState(() => window.innerWidth >= 1024);
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const { currentUser, notifications, collegeConfig, toggleDarkMode, isDarkMode } = useTimetableStore();
-  const location = useLocation();
-  const activeTab = location.pathname.split("/")[2] || "dashboard";
+  const { currentUser, notifications, collegeConfig, toggleDarkMode, isDarkMode, conflicts, timetableEntries } = useTimetableStore();
+  const { steps, doneCount, total } = useSetupSteps();
+  const role = currentUser?.role || "student";
+  const isAdmin = role === "hod";
 
   const unreadCount = notificationsForUser(notifications, currentUser).filter((n) => !n.isRead).length;
+  const errorCount = conflicts.filter((c) => c.severity === "error").length;
 
   useEffect(() => {
     document.documentElement.classList.toggle("sidebar-collapsed", isCollapsed);
@@ -89,13 +50,48 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
     window.location.href = "/login";
   };
 
-  const filteredGroups = navGroups.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => {
-      if (!item.roles) return true;
-      return item.roles.includes(currentUser?.role || "student");
-    }),
-  })).filter((g) => g.items.length > 0);
+  const closeOnMobile = () => {
+    if (window.innerWidth < 1024) setIsOpen(false);
+  };
+
+  const timetableItems = ([
+    { id: "generator", label: "Generate Timetable", icon: Zap, roles: ["hod"] },
+    { id: "timetable", label: "View Timetable", icon: Calendar, badge: timetableEntries.length || undefined, badgeTone: "muted" },
+    { id: "reports", label: "Workload Report", icon: BarChart3, roles: ["hod"] },
+    { id: "leave", label: "Leave & Substitutes", icon: UserCheck, roles: ["hod"] },
+    { id: "conflicts", label: "Conflicts", icon: AlertTriangle, roles: ["hod"], badge: errorCount || undefined, badgeTone: "red" },
+    { id: "downloads", label: "Downloads", icon: Download },
+  ] as Item[]).filter((i) => !i.roles || i.roles.includes(role));
+
+  const otherItems: Item[] = [
+    { id: "notifications", label: "Notifications", icon: Bell, badge: unreadCount || undefined, badgeTone: "red" },
+  ];
+
+  const renderItem = (item: Item, prefix?: React.ReactNode) => {
+    const Icon = item.icon;
+    return (
+      <NavLink
+        key={item.id}
+        to={`/app/${item.id}`}
+        onClick={closeOnMobile}
+        className={cn("sidebar-item w-full", isCollapsed && "lg:justify-center lg:px-0")}
+        activeClassName="active"
+        title={isCollapsed ? item.label : undefined}
+      >
+        {prefix ?? <Icon className="sidebar-item-icon" />}
+        <span className={cn("flex-1 text-left truncate", isCollapsed && "lg:hidden")}>{item.label}</span>
+        {item.badge ? (
+          <span className={cn(
+            "nav-badge",
+            item.badgeTone === "red" ? "nav-badge-red" : "nav-badge-muted",
+            isCollapsed && "lg:hidden",
+          )}>
+            {item.badge > 99 ? "99+" : item.badge}
+          </span>
+        ) : null}
+      </NavLink>
+    );
+  };
 
   return (
     <>
@@ -103,10 +99,8 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
       <button
         onClick={() => setIsOpen(!isOpen)}
         id="sidebar-toggle"
-        className={cn(
-          "mobile-sidebar-toggle fixed bottom-5 right-5 z-50 p-3 rounded-2xl shadow-lg lg:hidden",
-          "bg-sidebar-background text-sidebar-foreground border border-sidebar-border"
-        )}
+        aria-label={isOpen ? "Close menu" : "Open menu"}
+        className="mobile-sidebar-toggle fixed bottom-5 right-5 z-50 p-3 rounded-2xl shadow-lg lg:hidden"
       >
         {isOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
       </button>
@@ -124,121 +118,103 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
         )}
       </AnimatePresence>
 
-      {/* Sidebar */}
       <motion.aside
         initial={false}
         animate={{ x: isOpen ? 0 : -320, width: isCollapsed ? 88 : 280 }}
         transition={{ type: "spring", damping: 30, stiffness: 250 }}
         className={cn(
-          "fixed left-0 lg:left-6 top-0 lg:top-6 h-full lg:h-[calc(100vh-3rem)] w-[280px] z-40 flex flex-col",
-          "bg-sidebar-background/80 backdrop-blur-2xl border border-sidebar-border/50 overflow-hidden lg:rounded-3xl shadow-2xl",
+          "app-sidebar fixed left-0 lg:left-6 top-0 lg:top-6 h-full lg:h-[calc(100vh-3rem)] w-[280px] z-40 flex flex-col overflow-hidden lg:rounded-3xl",
           isCollapsed && "sidebar-is-collapsed"
         )}
       >
-        {/* Logo Header */}
-        <div className="p-6 border-b border-sidebar-border/50 flex-shrink-0 relative overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-r from-primary/10 to-transparent opacity-50 pointer-events-none" />
-          <div className="flex items-center gap-3 relative z-10">
-            <div className="workspace-mark w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0">
-              <Command className="w-6 h-6" />
-            </div>
-            <div className={cn("min-w-0", isCollapsed && "lg:hidden")}>
-              <h1 className="font-bold text-base text-sidebar-foreground leading-tight truncate">
-                AttendEasy
-              </h1>
-              <p className="text-xs text-sidebar-foreground/50 truncate">
-                {collegeConfig.collegeName}
-              </p>
-            </div>
-            <button
-              onClick={() => setIsCollapsed((value) => !value)}
-              className="sidebar-collapse-button hidden lg:grid"
-              title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            >
-              {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
-            </button>
+        {/* Brand */}
+        <div className="px-5 py-4 flex items-center gap-3 flex-shrink-0 border-b sidebar-divider">
+          <BrandLogo size={isCollapsed ? 38 : 44} />
+          <div className={cn("min-w-0 flex-1", isCollapsed && "lg:hidden")}>
+            <p className="font-extrabold text-[16px] leading-tight truncate tracking-tight">{collegeDisplayName(collegeConfig.collegeName)}</p>
+            <p className="text-xs sidebar-muted truncate">Smart Timetable</p>
           </div>
+          <button
+            onClick={() => setIsCollapsed((v) => !v)}
+            className="sidebar-collapse-button hidden lg:grid"
+            title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1 scrollbar-hide">
-          {filteredGroups.map((group) => (
-            <div key={group.label} className="mb-3">
-              <p className={cn("nav-group-label mb-2", isCollapsed && "lg:hidden")}>{group.label}</p>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const badgeCount = item.id === "notifications" ? unreadCount : undefined;
+        {/* Navigation (scrolls) */}
+        <nav className="sidebar-scroll flex-1 overflow-y-auto px-3 py-3 space-y-5">
+          <div className="space-y-0.5">
+            {renderItem({ id: "dashboard", label: "Dashboard", icon: LayoutDashboard })}
+          </div>
 
-                return (
-                  <NavLink
-                    key={item.id}
-                    to={`/app/${item.id}`}
-                    onClick={() => {
-                      if (window.innerWidth < 1024) setIsOpen(false);
-                    }}
-                    className={cn("sidebar-item w-full mb-0.5", isCollapsed && "lg:justify-center lg:px-0")}
-                    activeClassName="active"
-                  >
-                    <Icon className="sidebar-item-icon" />
-                    <span className={cn("flex-1 text-left", isCollapsed && "lg:hidden")}>{item.label}</span>
-                    {badgeCount ? (
-                      <span className="ml-auto px-2 py-0.5 text-xs font-bold rounded-full bg-red-500 text-white">
-                        {badgeCount > 99 ? "99+" : badgeCount}
-                      </span>
-                    ) : activeTab === item.id ? (
-                      <ChevronRight className="w-3.5 h-3.5 ml-auto opacity-60" />
-                    ) : null}
-                  </NavLink>
-                );
-              })}
+          {isAdmin && (
+            <div>
+              <div className={cn("flex items-center justify-between px-3 mb-1.5", isCollapsed && "lg:hidden")}>
+                <p className="nav-group-label !px-0 !mb-0">Set up your college</p>
+                <span className="text-[11px] font-semibold sidebar-muted">{doneCount}/{total}</span>
+              </div>
+              <div className={cn("mx-3 mb-2 h-1 rounded-full sidebar-track overflow-hidden", isCollapsed && "lg:hidden")}>
+                <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${(doneCount / total) * 100}%` }} />
+              </div>
+              <div className="space-y-0.5">
+                {steps.map((step, index) =>
+                  renderItem(
+                    { id: step.id, label: step.label, icon: step.icon },
+                    <span className={cn("step-dot", step.done && "step-dot-done")} title={step.done ? "Done" : `Step ${index + 1}`}>
+                      {step.done ? <Check className="w-3 h-3" strokeWidth={3} /> : index + 1}
+                    </span>
+                  )
+                )}
+              </div>
             </div>
-          ))}
+          )}
+
+          <div>
+            <p className={cn("nav-group-label mb-1.5", isCollapsed && "lg:hidden")}>Timetable</p>
+            <div className="space-y-0.5">{timetableItems.map((i) => renderItem(i))}</div>
+          </div>
+
+          <div>
+            <p className={cn("nav-group-label mb-1.5", isCollapsed && "lg:hidden")}>Updates</p>
+            <div className="space-y-0.5">{otherItems.map((i) => renderItem(i))}</div>
+          </div>
         </nav>
 
-        {/* User Footer */}
-        <div className="p-4 border-t border-sidebar-border flex-shrink-0 space-y-3">
-        {/* Excel Import Button */}
-          {onOpenImport && (
+        {/* Footer */}
+        <div className="p-3 border-t sidebar-divider flex-shrink-0 space-y-2">
+          {isAdmin && onOpenImport && (
             <button
               onClick={onOpenImport}
-              className={cn("w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors", isCollapsed && "lg:justify-center lg:px-0")}
-              style={{ background: "linear-gradient(135deg, hsl(142,72%,28%), hsl(158,64%,34%))", color: "white" }}
+              className={cn("sidebar-import w-full", isCollapsed && "lg:justify-center lg:px-0")}
+              title="Import data from Excel"
             >
-              <span className="text-base">📊</span>
-              <span className={isCollapsed ? "lg:hidden" : ""}>Import Excel Data</span>
+              <FileSpreadsheet className="w-4 h-4 flex-shrink-0" />
+              <span className={cn(isCollapsed && "lg:hidden")}>Import from Excel</span>
             </button>
           )}
 
-          {/* Dark mode toggle */}
-          <button
-            onClick={toggleDarkMode}
-            className={cn("w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-sidebar-foreground/60 hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors", isCollapsed && "lg:justify-center lg:px-0")}
-          >
-            <span className="text-base">{isDarkMode ? "☀️" : "🌙"}</span>
-            <span className={isCollapsed ? "lg:hidden" : ""}>{isDarkMode ? "Light Mode" : "Dark Mode"}</span>
-          </button>
-
-          {/* User info */}
-          <div className="flex items-center gap-3 px-3 py-2 rounded-xl bg-sidebar-accent">
+          <div className={cn("flex items-center gap-2.5 px-2 py-2 rounded-xl sidebar-user", isCollapsed && "lg:flex-col lg:px-0")}>
             <Avatar className="w-8 h-8 flex-shrink-0">
               <AvatarFallback className="text-xs bg-primary text-primary-foreground">
                 {getInitials(currentUser?.name || "User")}
               </AvatarFallback>
             </Avatar>
             <div className={cn("flex-1 min-w-0", isCollapsed && "lg:hidden")}>
-              <p className="text-sm font-semibold text-sidebar-foreground truncate">
-                {currentUser?.name || "User"}
-              </p>
-              <p className="text-xs text-sidebar-foreground/50 capitalize">
-                {currentUser?.role || "guest"}
-              </p>
+              <p className="text-sm font-semibold truncate">{currentUser?.name || "User"}</p>
+              <p className="text-xs sidebar-muted">{isAdmin ? "Admin / HOD" : role === "faculty" ? "Faculty" : "Student"}</p>
             </div>
             <button
-              onClick={handleLogout}
-              className="p-1.5 rounded-lg text-sidebar-foreground/50 hover:text-red-400 transition-colors"
-              title="Logout"
+              onClick={toggleDarkMode}
+              className="sidebar-icon-btn"
+              title={isDarkMode ? "Light mode" : "Dark mode"}
+              aria-label={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
             >
+              {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button onClick={handleLogout} className="sidebar-icon-btn hover:!text-red-500" title="Log out" aria-label="Log out">
               <LogOut className="w-4 h-4" />
             </button>
           </div>

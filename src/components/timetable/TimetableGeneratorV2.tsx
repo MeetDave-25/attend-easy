@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTimetableStore } from "@/store/timetableStore";
-import { generateTimetable } from "@/lib/scheduler";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
@@ -14,6 +13,9 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import ConflictPanel from "./ConflictPanel";
 import WorkloadPanel from "./WorkloadPanel";
+import CapacityPlanner from "./CapacityPlanner";
+import { analyzeCapacity, applyFixPlan } from "@/lib/capacity";
+import { generateInBackground } from "@/lib/engine/runInBackground";
 import { downloadTimetableCsv } from "@/lib/timetableExport";
 import { Semester, Subject } from "@/types";
 import { generateId } from "@/lib/utils";
@@ -90,6 +92,8 @@ const TimetableGeneratorV2 = () => {
   const [gaGeneration, setGaGeneration] = useState(0);
   const [settingsExpanded, setSettingsExpanded] = useState(false);
   const [strategy, setStrategy] = useState<Strategy>("balanced");
+  const [autoAdjust, setAutoAdjust] = useState(true);
+  const [showIssues, setShowIssues] = useState(false);
 
   // Readiness checks
   const activeFaculty = faculty.filter(f => f.status === "active");
@@ -169,48 +173,46 @@ const TimetableGeneratorV2 = () => {
     }
 
     setIsGenerating(true);
-    setProgress(0);
+    setProgress(2);
     setGaGeneration(0);
-    setStatusText("Reading your college configuration...");
+    setStatusText("Checking that every division and teacher fits in the week...");
 
-    // Animated progress steps
-    const steps = [
-      { p: 10, t: "Sorting subjects by scheduling difficulty..." },
-      { p: 25, t: "Checking faculty availability and workload limits..." },
-      { p: 40, t: "Placing required lectures (constraint search)..." },
-      { p: 60, t: "Respecting leave and room availability..." },
-      { p: 75, t: "Running genetic optimisation — improving distribution..." },
-      { p: 88, t: "Balancing faculty workloads across the week..." },
-      { p: 95, t: "Verifying no conflicts remain..." },
-    ];
-
-    let delay = 0;
-    steps.forEach(({ p, t }, index) => {
-      delay += 350;
-      setTimeout(() => {
-        if (useTimetableStore.getState().isGenerating) {
-          setProgress(p);
-          setStatusText(t);
-          if (p >= 75) setGaGeneration(Math.round((p - 75) / 20 * 28));
-        }
-      }, delay);
-    });
-
-    setTimeout(() => {
+    void (async () => {
       try {
-        const result = generateTimetable({
-          config: collegeConfig,
-          faculty,
-          subjects,
-          classrooms,
-          semesters: completeSemesters,
-          timeSlots,
-          leaveEntries,
+        // 1. If the week is too small or limits too low, fix that first (shown to the user afterwards).
+        let adjustments: string[] = [];
+        if (autoAdjust) {
+          const before = useTimetableStore.getState();
+          const report = analyzeCapacity({
+            config: before.collegeConfig, faculty: before.faculty, subjects: before.subjects,
+            semesters: completeSemesters, timeSlots: before.timeSlots, leaveEntries: before.leaveEntries, classrooms: before.classrooms,
+          });
+          if (report.plan.hasChanges) adjustments = applyFixPlan(report.plan);
+        }
+
+        // 2. Generate in a background worker: backtracking search, then genetic optimisation.
+        const now = useTimetableStore.getState();
+        const result = await generateInBackground({
+          config: now.collegeConfig,
+          faculty: now.faculty,
+          subjects: now.subjects,
+          classrooms: now.classrooms,
+          semesters: now.semesters.length >= completeSemesters.length ? now.semesters : completeSemesters,
+          timeSlots: now.timeSlots,
+          leaveEntries: now.leaveEntries,
+        }, (p) => {
+          setProgress(Math.max(3, p.percent));
+          if (p.phase === "search") {
+            setStatusText("Backtracking search: placing every lecture without teacher, room or division clashes...");
+          } else {
+            setGaGeneration(p.generation || 0);
+            setStatusText(`Genetic optimisation: closing gaps and balancing days — ${p.placed}/${p.total} lectures placed`);
+          }
         });
+        result.adjustments = adjustments;
 
         setProgress(100);
         setStatusText("Complete!");
-        setGaGeneration(28);
 
         setGenerationResult(result);
         setTimetableEntries(result.entries);
@@ -225,18 +227,17 @@ const TimetableGeneratorV2 = () => {
             message: "A new conflict-free timetable is now available. Open your schedule to see your current classes.",
             forRole: "all",
           });
-          toast.success(`✅ Timetable generated! ${result.stats.totalEntries} lectures scheduled with zero conflicts.`);
+          toast.success(`Timetable ready: ${result.stats.totalEntries} lectures, no clashes.`);
         } else {
-          const errors = result.conflicts.filter(c => c.severity === "error").length;
-          toast.error(`${errors} issue${errors === 1 ? "" : "s"} found — review the conflicts below and fix them.`);
+          toast.warning(`Timetable created with ${result.stats.totalEntries} lectures. A few things need your attention.`);
         }
-      } catch (err: any) {
-        toast.error(`Generation failed: ${err.message}`);
+      } catch (err: unknown) {
+        toast.error(`Generation failed: ${err instanceof Error ? err.message : String(err)}`);
         setGenerationResult(null);
       } finally {
-        setTimeout(() => setIsGenerating(false), 500);
+        setTimeout(() => setIsGenerating(false), 300);
       }
-    }, delay + 500);
+    })();
   };
 
   const errorCount = conflicts.filter(c => c.severity === "error").length;
@@ -271,7 +272,7 @@ const TimetableGeneratorV2 = () => {
           <Progress value={progress} className="h-2 w-full bg-secondary" />
           {gaGeneration > 0 && (
             <p className="text-xs text-muted-foreground">
-              Genetic algorithm — generation {gaGeneration}/28
+              Genetic algorithm — generation {gaGeneration}
             </p>
           )}
         </div>
@@ -283,92 +284,108 @@ const TimetableGeneratorV2 = () => {
   // RESULTS state
   // =====================================================================
   if (generationResult) {
+    const r = generationResult;
+    const errorIssues = conflicts.filter(c => c.severity === "error");
+    const autoPermanent = (r.autoAssignments || []).filter(a => a.facultyType === "permanent").length;
+    const autoVisiting = (r.autoAssignments || []).length - autoPermanent;
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="space-y-6"
-      >
-        {/* Result header */}
-        <div className="glass-card p-8 rounded-3xl space-y-6">
-          <div className="flex flex-col sm:flex-row justify-between items-center gap-4 pb-6 border-b border-border">
+      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 max-w-5xl mx-auto">
+        <div className="bg-card border border-border rounded-2xl p-6 md:p-8 space-y-6">
+          <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
             <div className="flex items-center gap-3">
-              {generationResult.success ? (
-                <div className="w-12 h-12 rounded-2xl bg-green-500/10 flex items-center justify-center">
-                  <CheckCircle2 className="w-7 h-7 text-green-500" />
-                </div>
-              ) : (
-                <div className="w-12 h-12 rounded-2xl bg-amber-500/10 flex items-center justify-center">
-                  <AlertTriangle className="w-7 h-7 text-amber-500" />
-                </div>
-              )}
+              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${r.success ? "bg-emerald-500/10" : "bg-amber-500/10"}`}>
+                {r.success ? <CheckCircle2 className="w-7 h-7 text-emerald-500" /> : <AlertTriangle className="w-7 h-7 text-amber-500" />}
+              </div>
               <div>
-                <h3 className="text-2xl font-bold">
-                  {generationResult.success ? "Timetable Ready!" : "Needs Attention"}
-                </h3>
+                <h3 className="text-2xl font-bold">{r.success ? "Timetable ready" : "Timetable created — a few things to check"}</h3>
                 <p className="text-sm text-muted-foreground">
-                  {generationResult.success
-                    ? "Zero conflicts — your timetable is good to go."
-                    : `${errorCount} error${errorCount !== 1 ? "s" : ""} found — fix them to publish.`}
+                  {r.stats.totalEntries} lectures placed. No teacher, room or division is ever booked twice at the same time.
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={handleRegenerate} className="gap-2">
-                <RotateCcw className="w-4 h-4" /> Regenerate
+              <Button variant="outline" onClick={handleRegenerate} className="gap-2"><RotateCcw className="w-4 h-4" /> Start over</Button>
+              <Button variant="outline" onClick={() => downloadTimetableCsv(timetableEntries, subjects, faculty, classrooms, semesters)} className="gap-2">
+                <Download className="w-4 h-4" /> CSV
               </Button>
-              {generationResult.success && (
-                <>
-                  <Button
-                    variant="outline"
-                    onClick={() => downloadTimetableCsv(timetableEntries, subjects, faculty, classrooms, semesters)}
-                    className="gap-2"
-                  >
-                    <Download className="w-4 h-4" /> CSV
-                  </Button>
-                  <Button variant="gradient" onClick={() => navigate("/app/timetable")} className="gap-2">
-                    <CalendarIcon className="w-4 h-4" /> View Timetable
-                  </Button>
-                </>
-              )}
+              <Button variant="gradient" onClick={() => navigate("/app/timetable")} className="gap-2"><CalendarIcon className="w-4 h-4" /> View timetable</Button>
             </div>
           </div>
 
-          {/* Stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
-              { label: "Total Lectures", value: generationResult.stats.totalEntries, color: "text-primary" },
-              { label: "Faculty Used", value: generationResult.stats.facultyAssigned, color: "text-blue-500" },
-              { label: "Rooms Used", value: generationResult.stats.roomsUsed, color: "text-purple-500" },
-              {
-                label: "Conflicts",
-                value: errorCount,
-                color: errorCount > 0 ? "text-red-500" : "text-green-500",
-              },
-            ].map(({ label, value, color }) => (
-              <div key={label} className="text-center p-5 bg-secondary/30 rounded-2xl">
-                <p className={`text-4xl font-bold mb-1 ${color}`}>{value}</p>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</p>
+              { label: "Lectures placed", value: r.stats.totalEntries },
+              { label: "Teachers used", value: r.stats.facultyAssigned },
+              { label: "Rooms used", value: r.stats.roomsUsed },
+              { label: "Need attention", value: errorCount },
+            ].map(({ label, value }) => (
+              <div key={label} className="text-center p-4 bg-muted/40 rounded-xl">
+                <p className={`text-3xl font-bold ${label === "Need attention" && value > 0 ? "text-amber-600" : ""}`}>{value}</p>
+                <p className="text-xs text-muted-foreground mt-1">{label}</p>
               </div>
             ))}
           </div>
 
-          {generationResult.success && generatedSemesters.length > 0 && (
-            <div className="rounded-2xl border border-green-500/20 bg-green-500/5 px-5 py-3 text-sm text-muted-foreground text-center">
-              Scheduled: {generatedSemesters.map(s => `Year ${s!.year} · Sem ${s!.number}`).join("  |  ")}
+          {r.engine && (
+            <p className="text-xs text-muted-foreground">
+              Engine: backtracking search ({r.engine.nodes.toLocaleString()} steps, {r.engine.restarts} restarts
+              {r.engine.completeBySearch ? ", found a complete solution" : ", best effort"}) then genetic optimisation ({r.engine.generations} generations).
+            </p>
+          )}
+
+          {r.adjustments && r.adjustments.length > 0 && (
+            <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm">
+              <p className="font-semibold mb-1">Adjusted automatically so everything fits</p>
+              <ul className="list-disc pl-5 text-muted-foreground space-y-0.5">
+                {r.adjustments.map(a => <li key={a}>{a}</li>)}
+              </ul>
             </div>
           )}
+
+          {r.autoAssignments && r.autoAssignments.length > 0 && (
+            <details className="rounded-xl border border-border p-4 text-sm">
+              <summary className="cursor-pointer font-semibold">
+                Teachers chosen automatically for {r.autoAssignments.length} subject group(s)
+                <span className="font-normal text-muted-foreground"> · {autoPermanent} to permanent, {autoVisiting} to visiting</span>
+              </summary>
+              <ul className="mt-3 grid sm:grid-cols-2 gap-x-6 gap-y-1 text-muted-foreground">
+                {r.autoAssignments.map((a, i) => (
+                  <li key={i}>{a.subject} ({a.division}) → <span className="text-foreground">{a.faculty}</span>{a.facultyType === "visiting" ? " · visiting" : ""}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          <div className="flex flex-wrap gap-3 text-sm">
+            <Button variant="outline" size="sm" onClick={() => navigate("/app/reports")}>See lectures per professor →</Button>
+          </div>
         </div>
 
-        {/* Conflicts */}
-        {(errorCount > 0 || warningCount > 0) && (
-          <div>
-            <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-amber-500" />
-              Issues to Fix
-            </h3>
-            <ConflictPanel conflicts={conflicts} />
+        {errorIssues.length > 0 && (
+          <div className="bg-card border border-amber-300 dark:border-amber-800 rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-lg">{errorIssues.length} thing{errorIssues.length === 1 ? "" : "s"} could not be arranged</h3>
+                <p className="text-sm text-muted-foreground">
+                  Everything else is in the timetable. These usually need a decision from you (e.g. a teacher's unavailable slots).
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => setShowIssues(v => !v)}>{showIssues ? "Hide details" : "Show details"}</Button>
+            </div>
+            {!showIssues && (
+              <ul className="text-sm space-y-1.5">
+                {errorIssues.slice(0, 4).map(c => <li key={c.id} className="text-muted-foreground">• {c.description.split(". Because of this")[0]}</li>)}
+                {errorIssues.length > 4 && <li className="text-muted-foreground">• and {errorIssues.length - 4} more…</li>}
+              </ul>
+            )}
+            {showIssues && <ConflictPanel conflicts={conflicts} />}
           </div>
+        )}
+        {errorIssues.length === 0 && warningCount > 0 && (
+          <details className="bg-card border border-border rounded-2xl p-5 text-sm">
+            <summary className="cursor-pointer font-semibold">{warningCount} note{warningCount === 1 ? "" : "s"}</summary>
+            <div className="mt-4"><ConflictPanel conflicts={conflicts} /></div>
+          </details>
         )}
       </motion.div>
     );
@@ -435,7 +452,9 @@ const TimetableGeneratorV2 = () => {
         )}
       </div>
 
-      {/* ── ZONE 2: Workload Preview ── */}
+      {/* ── ZONE 2: Will everything fit? (does the arithmetic, offers automatic fix) ── */}
+      <CapacityPlanner />
+
       <WorkloadPanel />
 
       {/* ── ZONE 3: Generation Settings (collapsible) ── */}
@@ -484,8 +503,9 @@ const TimetableGeneratorV2 = () => {
 
                 <div className="p-3.5 rounded-xl bg-primary/5 border border-primary/10 text-sm text-muted-foreground">
                   <strong className="text-foreground">Always enforced:</strong> Each subject only goes to its assigned faculty.
-                  Visiting faculty hard limits are never exceeded. No faculty is double-booked.
-                  No division has overlapping lectures. Lunch break is always kept free.
+                  No faculty is ever in two years/divisions at the same time. No classroom or lab is double-booked.
+                  No division has overlapping lectures. Theory lectures stay in the division's home classroom
+                  (room size is not checked). Visiting faculty limits and lunch break are respected.
                 </div>
               </div>
             </motion.div>
@@ -501,6 +521,13 @@ const TimetableGeneratorV2 = () => {
             <p className="text-sm text-muted-foreground mt-1">
               {subjects.length} subjects · {activeFaculty.length} faculty · {timeSlots.filter(ts => ts.slotType === "lecture").length} lecture slots
             </p>
+            <label className="flex items-center gap-2 text-sm mt-3 cursor-pointer select-none">
+              <input type="checkbox" checked={autoAdjust} onChange={e => setAutoAdjust(e.target.checked)} className="w-4 h-4 accent-primary" />
+              If something doesn't fit, adjust periods / limits automatically (you'll see what changed)
+            </label>
+            <button onClick={() => navigate("/app/wizard")} className="text-xs text-primary hover:underline mt-2 block">
+              Only need to redo one day? Use the day-wise generator →
+            </button>
           </div>
           <Button
             size="xl"

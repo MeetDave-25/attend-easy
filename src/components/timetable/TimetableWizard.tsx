@@ -77,6 +77,11 @@ const TimetableWizard = () => {
           timeSlots,
           leaveEntries,
           dayFilter: generationMode === 'daily' ? selectedDay : undefined,
+          timeBudgetMs: generationMode === 'daily' ? 1200 : 2500,
+          // Keep other days as they are; they count toward weekly limits.
+          fixedEntries: generationMode === 'daily'
+            ? useTimetableStore.getState().timetableEntries.filter(e => e.day !== selectedDay)
+            : [],
         });
 
         setProgress(100);

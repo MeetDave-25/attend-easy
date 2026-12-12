@@ -6,124 +6,142 @@
 
 @layer base {
   :root {
-    /* --- Premium Slate Light Theme --- */
-    --background: 220 20% 96%;
-    --foreground: 222 47% 11%;
+    /* --- LJCCA brand theme (navy + red + white from the college crest) ---
+       Soft cool background, white cards and navy text: calm for long reading sessions. */
+    --brand-navy: 252 62% 29%;        /* #301C79 */
+    --brand-navy-deep: 250 55% 20%;
+    --brand-red: 350 85% 42%;         /* #C8102E */
+    --brand-cream: 30 33% 98%;
+
+    --background: 232 30% 96%;
+    --foreground: 248 35% 16%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 248 35% 16%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 248 35% 16%;
 
-    --primary: 245 78% 58%;
+    --primary: 252 62% 32%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 215 25% 92%;
-    --secondary-foreground: 222 47% 11%;
+    --secondary: 236 30% 93%;
+    --secondary-foreground: 248 35% 18%;
 
-    --muted: 215 25% 92%;
-    --muted-foreground: 215 16% 42%;
+    --muted: 236 28% 94%;
+    --muted-foreground: 240 12% 40%;
 
-    --accent: 245 75% 94%;
-    --accent-foreground: 245 75% 38%;
+    --accent: 250 60% 95%;
+    --accent-foreground: 252 62% 30%;
 
-    --success: 142 72% 32%;
+    --success: 152 60% 32%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 38 90% 44%;
+    --warning: 36 88% 42%;
     --warning-foreground: 0 0% 100%;
 
-    --destructive: 0 80% 56%;
+    --destructive: 350 80% 44%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 214 20% 88%;
-    --input: 214 20% 88%;
-    --ring: 245 78% 58%;
+    --border: 236 24% 87%;
+    --input: 236 24% 85%;
+    --ring: 252 62% 40%;
 
-    --radius: 0.75rem;
+    --radius: 0.85rem;
 
-    /* --- Sidebar — stays dark always --- */
     --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 222 47% 11%;
-    --sidebar-primary: 195 70% 42%;
+    --sidebar-foreground: 248 35% 16%;
+    --sidebar-primary: 252 62% 32%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 20% 94%;
-    --sidebar-accent-foreground: 222 47% 11%;
-    --sidebar-border: 214 20% 88%;
-    --sidebar-ring: 195 70% 42%;
+    --sidebar-accent: 250 60% 96%;
+    --sidebar-accent-foreground: 252 62% 30%;
+    --sidebar-border: 236 24% 88%;
+    --sidebar-ring: 252 62% 40%;
 
-    /* --- Gradients --- */
-    --gradient-primary: linear-gradient(135deg, hsl(245,80%,52%) 0%, hsl(270,75%,58%) 50%, hsl(295,70%,62%) 100%);
-    --gradient-hero: linear-gradient(135deg, hsl(245,75%,42%) 0%, hsl(265,80%,52%) 50%, hsl(290,70%,58%) 100%);
-    --gradient-card: linear-gradient(145deg, rgba(255,255,255,1) 0%, rgba(248,248,255,0.8) 100%);
-    --gradient-dark: linear-gradient(135deg, hsl(222,47%,8%) 0%, hsl(235,45%,12%) 100%);
-    --gradient-mesh: radial-gradient(at 40% 20%, hsla(245,80%,58%,0.05) 0px, transparent 60%),
-                     radial-gradient(at 80% 10%, hsla(280,70%,60%,0.05) 0px, transparent 60%),
-                     radial-gradient(at 0% 60%, hsla(290,70%,60%,0.05) 0px, transparent 60%);
+    --gradient-primary: linear-gradient(135deg, hsl(252 62% 34%) 0%, hsl(250 58% 24%) 100%);
+    --gradient-hero: linear-gradient(135deg, hsl(252 62% 30%) 0%, hsl(250 55% 20%) 100%);
+    --gradient-card: linear-gradient(180deg, #ffffff 0%, #fbfbfe 100%);
+    --gradient-dark: linear-gradient(135deg, hsl(250 45% 9%) 0%, hsl(252 45% 13%) 100%);
+    --gradient-mesh: none;
 
-    /* --- Shadows — subtle for light mode --- */
-    --shadow-sm: 0 1px 2px 0 hsl(222 47% 11% / 0.05), 0 1px 2px -1px hsl(222 47% 11% / 0.05);
-    --shadow-md: 0 4px 12px -2px hsl(222 47% 11% / 0.08), 0 2px 4px -2px hsl(222 47% 11% / 0.05);
-    --shadow-lg: 0 10px 25px -5px hsl(222 47% 11% / 0.1), 0 4px 6px -4px hsl(222 47% 11% / 0.06);
-    --shadow-xl: 0 20px 50px -10px hsl(222 47% 11% / 0.15);
-    --shadow-glow: 0 0 30px hsl(245 78% 58% / 0.20);
+    /* --- 3D card shadows: a light top edge + layered soft navy shadows --- */
+    --shadow-sm: 0 1px 2px hsl(252 50% 20% / 0.06), 0 1px 1px hsl(252 50% 20% / 0.04);
+    --shadow-md: 0 2px 4px hsl(252 50% 20% / 0.05), 0 6px 14px -4px hsl(252 50% 20% / 0.10);
+    --shadow-lg: 0 4px 8px hsl(252 50% 20% / 0.06), 0 16px 32px -10px hsl(252 50% 20% / 0.18);
+    --shadow-xl: 0 24px 48px -12px hsl(252 50% 20% / 0.22);
+    --shadow-glow: 0 0 0 4px hsl(252 62% 40% / 0.12);
+    --shadow-3d:
+      inset 0 1px 0 hsl(0 0% 100% / 0.9),
+      0 1px 0 hsl(252 40% 80% / 0.6),
+      0 2px 4px hsl(252 50% 20% / 0.05),
+      0 10px 24px -10px hsl(252 50% 20% / 0.16);
+    --shadow-3d-hover:
+      inset 0 1px 0 hsl(0 0% 100% / 0.9),
+      0 2px 0 hsl(252 40% 78% / 0.7),
+      0 6px 12px hsl(252 50% 20% / 0.07),
+      0 20px 36px -12px hsl(252 50% 20% / 0.24);
 
-    /* --- Glass --- */
-    --glass-bg: rgba(255, 255, 255, 0.95);
-    --glass-border: rgba(214, 220, 238, 0.9);
-    --glass-blur: blur(16px);
+    --glass-bg: rgba(255, 255, 255, 0.96);
+    --glass-border: hsl(236 24% 87%);
+    --glass-blur: blur(10px);
   }
 
   .dark {
-    --background: 224 71% 4%;
-    --foreground: 210 40% 95%;
+    --background: 250 40% 7%;
+    --foreground: 240 30% 94%;
 
-    --card: 224 40% 8%;
-    --card-foreground: 210 40% 95%;
+    --card: 250 34% 11%;
+    --card-foreground: 240 30% 94%;
 
-    --popover: 224 40% 8%;
-    --popover-foreground: 210 40% 95%;
+    --popover: 250 34% 11%;
+    --popover-foreground: 240 30% 94%;
 
-    --primary: 245 75% 65%;
-    --primary-foreground: 224 71% 4%;
+    --primary: 250 80% 76%;
+    --primary-foreground: 250 40% 10%;
 
-    --secondary: 224 40% 12%;
-    --secondary-foreground: 210 40% 95%;
+    --secondary: 250 28% 16%;
+    --secondary-foreground: 240 30% 94%;
 
-    --muted: 224 40% 12%;
-    --muted-foreground: 215 20% 55%;
+    --muted: 250 28% 15%;
+    --muted-foreground: 240 14% 66%;
 
-    --accent: 245 40% 18%;
-    --accent-foreground: 245 75% 75%;
+    --accent: 250 35% 19%;
+    --accent-foreground: 250 80% 82%;
 
-    --success: 142 76% 45%;
+    --success: 152 55% 48%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 38 92% 55%;
-    --warning-foreground: 0 0% 100%;
+    --warning: 38 90% 58%;
+    --warning-foreground: 0 0% 10%;
 
-    --destructive: 0 63% 50%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 350 78% 60%;
+    --destructive-foreground: 0 0% 100%;
 
-    --border: 224 40% 15%;
-    --input: 224 40% 15%;
-    --ring: 245 75% 65%;
+    --border: 250 24% 20%;
+    --input: 250 24% 22%;
+    --ring: 250 80% 72%;
 
-    --sidebar-background: 224 71% 3%;
-    --sidebar-foreground: 210 40% 90%;
-    --sidebar-primary: 245 75% 65%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 224 40% 10%;
-    --sidebar-accent-foreground: 210 40% 90%;
-    --sidebar-border: 224 40% 8%;
-    --sidebar-ring: 245 75% 65%;
+    --sidebar-background: 250 36% 9%;
+    --sidebar-foreground: 240 30% 92%;
+    --sidebar-primary: 250 80% 76%;
+    --sidebar-primary-foreground: 250 40% 10%;
+    --sidebar-accent: 250 30% 15%;
+    --sidebar-accent-foreground: 240 30% 94%;
+    --sidebar-border: 250 24% 16%;
+    --sidebar-ring: 250 80% 72%;
 
-    --glass-bg: rgba(10, 15, 30, 0.65);
-    --glass-border: rgba(255, 255, 255, 0.05);
-    --gradient-mesh: radial-gradient(at 40% 20%, hsla(245, 80%, 55%, 0.15) 0px, transparent 50%),
-                     radial-gradient(at 80% 0%, hsla(280, 70%, 60%, 0.15) 0px, transparent 50%),
-                     radial-gradient(at 0% 50%, hsla(290, 70%, 60%, 0.15) 0px, transparent 50%);
+    --shadow-3d:
+      inset 0 1px 0 hsl(0 0% 100% / 0.05),
+      0 1px 0 hsl(0 0% 0% / 0.4),
+      0 10px 24px -10px hsl(0 0% 0% / 0.6);
+    --shadow-3d-hover:
+      inset 0 1px 0 hsl(0 0% 100% / 0.07),
+      0 2px 0 hsl(0 0% 0% / 0.45),
+      0 20px 36px -12px hsl(0 0% 0% / 0.7);
+
+    --glass-bg: hsl(250 34% 11% / 0.96);
+    --glass-border: hsl(250 24% 20%);
+    --gradient-mesh: none;
   }
 }
 
@@ -641,3 +659,159 @@
 .login-page .glass-card { position: relative; border-radius: 14px; background: rgba(255,255,255,.82); border-color: rgba(16,19,27,.13); box-shadow: 0 28px 60px rgba(16,19,27,.14); backdrop-filter: blur(18px); }.dark .login-page .glass-card { background: rgba(24,28,37,.88); border-color: rgba(244,246,248,.12); }.login-page .glass-card .gradient-primary { background: #ff725e !important; color: #171c25; box-shadow: 0 8px 20px rgba(255,114,94,.18); }.login-page input { border-radius: 8px; background: rgba(255,255,255,.58); }.dark .login-page input { background: rgba(255,255,255,.06); }
 @keyframes login-spin { from { transform: rotate(55deg) scaleY(.36); } to { transform: rotate(415deg) scaleY(.36); } } @keyframes login-spin-reverse { from { transform: rotate(-40deg) scaleY(.35); } to { transform: rotate(-400deg) scaleY(.35); } }
 @media (max-width: 800px) { .login-layout { grid-template-columns: 1fr; max-width: 430px; gap: 20px; }.login-pitch { min-height: 0; padding: 10px 0 12px; }.login-pitch-copy { text-align: center; }.login-pitch-copy h1 { font-size: clamp(3.8rem, 17vw, 5rem); }.login-pitch-copy > p:last-child { margin: 18px auto 0; }.login-pitch-top { justify-content: center; }.login-pitch-top span:last-child { display: none; }.login-wireframe { top: 105px; left: 50%; width: 180px; height: 180px; opacity: .2; }.login-signal-row { justify-content: center; margin-top: 25px; }.login-page .glass-card { box-shadow: 8px 9px 0 rgba(255,114,94,.75), 0 20px 40px rgba(16,19,27,.12); } }
+
+/* ── Sidebar v2: clear labels, numbered setup steps, visible actions ───────── */
+.app-shell aside.app-sidebar { color: #10131b; }
+.dark .app-shell aside.app-sidebar { color: #eef1f4; }
+.app-shell aside .sidebar-muted { color: rgba(16,19,27,.55); }
+.dark .app-shell aside .sidebar-muted { color: rgba(226,232,240,.55); }
+.app-shell aside .sidebar-divider { border-color: rgba(16,19,27,.08); }
+.dark .app-shell aside .sidebar-divider { border-color: rgba(255,255,255,.08); }
+.app-shell aside .nav-group-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgba(16,19,27,.5); padding-left: 12px; padding-right: 12px; }
+.dark .app-shell aside .nav-group-label { color: rgba(226,232,240,.5); }
+.app-shell aside .sidebar-item { min-height: 38px; padding-top: 8px; padding-bottom: 8px; font-size: 14px; color: rgba(16,19,27,.78); }
+.dark .app-shell aside .sidebar-item { color: rgba(226,232,240,.8); }
+.app-shell aside .sidebar-item:hover { transform: none; }
+.app-shell aside .sidebar-track { background: rgba(16,19,27,.08); }
+.dark .app-shell aside .sidebar-track { background: rgba(255,255,255,.08); }
+.step-dot { display: inline-grid; place-items: center; flex-shrink: 0; width: 20px; height: 20px; border-radius: 999px; font-size: 11px; font-weight: 700; border: 1.5px solid rgba(16,19,27,.25); color: rgba(16,19,27,.6); }
+.dark .step-dot { border-color: rgba(255,255,255,.28); color: rgba(226,232,240,.7); }
+.step-dot-done { background: #10b981; border-color: #10b981 !important; color: #fff !important; }
+.app-shell aside.sidebar-is-collapsed .sidebar-item .step-dot svg { display: block; }
+.sidebar-item.active .step-dot:not(.step-dot-done) { border-color: #1c9abe; color: #1c7997; }
+.nav-badge { margin-left: auto; min-width: 22px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; text-align: center; }
+.nav-badge-red { background: #ef4444; color: #fff; }
+.nav-badge-muted { background: rgba(16,19,27,.07); color: rgba(16,19,27,.6); }
+.dark .nav-badge-muted { background: rgba(255,255,255,.08); color: rgba(226,232,240,.7); }
+.sidebar-import { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; font-size: 14px; font-weight: 600; background: #10b981; color: #fff; transition: background .15s ease; }
+.sidebar-import:hover { background: #059669; }
+.app-shell aside .sidebar-user { background: rgba(16,19,27,.045); }
+.dark .app-shell aside .sidebar-user { background: rgba(255,255,255,.06); }
+.sidebar-icon-btn { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 8px; color: rgba(16,19,27,.55); transition: background .15s ease, color .15s ease; }
+.sidebar-icon-btn:hover { background: rgba(16,19,27,.07); color: #10131b; }
+.dark .sidebar-icon-btn { color: rgba(226,232,240,.6); }
+.dark .sidebar-icon-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
+.sidebar-scroll { scrollbar-width: thin; scrollbar-color: rgba(16,19,27,.18) transparent; }
+.sidebar-scroll::-webkit-scrollbar { width: 6px; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(16,19,27,.18); border-radius: 999px; }
+.dark .sidebar-scroll { scrollbar-color: rgba(255,255,255,.18) transparent; }
+
+/* Empty states with clear actions */
+.empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 48px 24px; border: 1.5px dashed rgba(16,19,27,.16); border-radius: 14px; background: rgba(255,255,255,.55); }
+.dark .empty-state { border-color: rgba(255,255,255,.14); background: rgba(255,255,255,.03); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   LJCCA brand layer — navy + red + white from the college crest.
+   Calm, low-glare surfaces for long viewing; 3D cards; no horizontal scroll.
+   (Placed last so it overrides the older workspace styles above.)
+   ═══════════════════════════════════════════════════════════════════════════ */
+html, body { max-width: 100%; overflow-x: hidden; }
+body { background: hsl(var(--background)); color: hsl(var(--foreground)); line-height: 1.5; }
+#root { min-height: 100vh; overflow-x: hidden; }
+img, svg, video { max-width: 100%; }
+
+/* Workspace background: soft cool paper with a faint navy wash at the top */
+.app-shell { background: radial-gradient(1200px 380px at 70% -120px, hsl(252 62% 32% / 0.07), transparent 70%), hsl(var(--background)) !important; }
+.dark .app-shell { background: radial-gradient(1200px 380px at 70% -120px, hsl(252 62% 50% / 0.12), transparent 70%), hsl(var(--background)) !important; }
+.app-grid { display: none; }
+.app-shell main { overflow-x: hidden; }
+
+/* 3D cards everywhere */
+.app-shell .bg-card, .app-shell .glass-card, .app-shell .stat-card, .app-shell .form-section, .brand-card,
+.login-page .glass-card, .portal .bg-card, .portal .glass-card {
+  background: hsl(var(--card)) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  border-radius: 16px;
+  box-shadow: var(--shadow-3d) !important;
+  backdrop-filter: none !important;
+  transition: box-shadow .2s ease, transform .2s ease, border-color .2s ease;
+}
+.app-shell .bg-card:hover, .app-shell .stat-card:hover, .brand-card:hover, .portal .bg-card:hover {
+  box-shadow: var(--shadow-3d-hover) !important;
+  transform: translateY(-1px);
+}
+.app-shell .border-border { border-color: hsl(var(--border)); }
+
+/* Navy hero band with a thin red line, like the crest border */
+.app-shell .workspace-hero, .brand-hero {
+  background: linear-gradient(135deg, hsl(252 62% 30%) 0%, hsl(250 55% 20%) 100%) !important;
+  border: 0 !important;
+  box-shadow: inset 0 -3px 0 hsl(350 85% 46%), 0 18px 36px -16px hsl(252 62% 20% / 0.55) !important;
+  color: #fff;
+}
+.app-shell .workspace-hero::after, .brand-hero::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+  background: radial-gradient(520px 220px at 100% 0%, hsl(0 0% 100% / 0.10), transparent 70%);
+}
+
+/* Primary actions: navy; hover lifts like a pressed key */
+.app-shell .gradient-primary, .login-page .glass-card .gradient-primary, .portal .gradient-primary {
+  background: linear-gradient(180deg, hsl(252 62% 38%) 0%, hsl(252 62% 30%) 100%) !important;
+  color: #fff !important;
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.18), 0 2px 0 hsl(250 55% 18%), 0 8px 18px -8px hsl(252 62% 25% / 0.6) !important;
+}
+.app-shell .gradient-primary:hover, .portal .gradient-primary:hover { transform: translateY(-1px); }
+.app-shell .gradient-primary:active, .portal .gradient-primary:active { transform: translateY(1px); box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.18), 0 1px 0 hsl(250 55% 18%) !important; }
+.app-shell #topbar-import { background: hsl(var(--brand-navy)) !important; color: #fff !important; border: 0 !important; }
+
+/* Header bar */
+.app-shell header { background: hsl(var(--card) / 0.92) !important; border: 1px solid hsl(var(--border)); box-shadow: var(--shadow-3d) !important; border-radius: 14px; }
+
+/* Sidebar in brand colours */
+.app-shell aside.app-sidebar { background: hsl(var(--sidebar-background)) !important; border: 1px solid hsl(var(--sidebar-border)) !important; box-shadow: var(--shadow-3d) !important; color: hsl(var(--sidebar-foreground)); }
+.app-shell aside .sidebar-item { color: hsl(var(--sidebar-foreground) / 0.78) !important; border-radius: 10px; }
+.app-shell aside .sidebar-item:hover { color: hsl(var(--sidebar-foreground)) !important; background: hsl(var(--sidebar-accent)) !important; }
+.app-shell aside .sidebar-item.active {
+  color: hsl(var(--primary)) !important; background: hsl(var(--sidebar-accent)) !important;
+  box-shadow: inset 3px 0 0 hsl(350 85% 46%), 0 1px 2px hsl(252 50% 20% / 0.06) !important; font-weight: 600;
+}
+.dark .app-shell aside .sidebar-item.active { color: #fff !important; }
+.app-shell aside .sidebar-item.active .sidebar-item-icon { color: hsl(var(--primary)) !important; }
+.app-shell aside .nav-group-label { color: hsl(var(--sidebar-foreground) / 0.5) !important; }
+.app-shell aside .sidebar-muted { color: hsl(var(--sidebar-foreground) / 0.55) !important; }
+.app-shell aside .sidebar-divider { border-color: hsl(var(--sidebar-border)) !important; }
+.app-shell aside .sidebar-user { background: hsl(var(--sidebar-accent)) !important; }
+.sidebar-item.active .step-dot:not(.step-dot-done) { border-color: hsl(var(--primary)); color: hsl(var(--primary)); }
+.sidebar-import { background: hsl(350 80% 42%) !important; box-shadow: inset 0 1px 0 hsl(0 0% 100% / .2), 0 2px 0 hsl(350 80% 30%); }
+.sidebar-import:hover { background: hsl(350 80% 38%) !important; }
+.brand-logo { display: block; object-fit: contain; filter: drop-shadow(0 2px 3px hsl(252 62% 20% / 0.25)); }
+.mobile-sidebar-toggle { background: hsl(var(--brand-navy)) !important; color: #fff !important; border-color: hsl(350 85% 46%) !important; }
+
+/* Headings & text — slightly softer contrast to avoid glare */
+.app-shell h1, .app-shell h2, .app-shell h3 { letter-spacing: -0.02em; }
+.section-title { color: hsl(var(--foreground)); }
+
+/* Tables: wrap instead of scrolling sideways where possible */
+.app-shell table { max-width: 100%; }
+.app-shell td, .app-shell th { overflow-wrap: anywhere; }
+
+/* Calm, visible focus ring (keyboard users) */
+:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
+/* ── Login (brand) ── */
+.login-page { background: radial-gradient(900px 420px at 15% 0%, hsl(252 62% 32% / 0.10), transparent 70%), hsl(var(--background)) !important; color: hsl(var(--foreground)) !important; }
+.login-grid, .login-wireframe { display: none !important; }
+.login-pitch-copy h1 span, .login-kicker { color: hsl(350 80% 44%) !important; }
+.login-pitch-top, .login-signal-row, .login-pitch-copy > p:last-child { color: hsl(var(--muted-foreground)) !important; }
+.login-live-dot { background: hsl(350 80% 46%) !important; box-shadow: none !important; }
+.login-signal-row svg { color: hsl(var(--primary)) !important; }
+
+/* ── Splash (brand) ── */
+.launch-screen { background: radial-gradient(800px 400px at 50% 30%, hsl(252 62% 28%), hsl(250 55% 10%)) !important; }
+.launch-letter-red { color: hsl(350 85% 55%) !important; text-shadow: none !important; }
+.launch-progress div { background: linear-gradient(90deg, hsl(350 85% 50%), #fff) !important; box-shadow: none !important; }
+.launch-orbit { stroke: hsl(0 0% 100% / 0.5) !important; }
+.orbit-b { stroke: hsl(350 85% 55%) !important; }
+.launch-meta span:last-child { color: hsl(350 85% 70%) !important; }
+
+/* ── Student & faculty portals ── */
+.portal { min-height: 100vh; overflow-x: hidden; background: radial-gradient(1000px 360px at 80% -100px, hsl(252 62% 32% / 0.08), transparent 70%), hsl(var(--background)); }
+.portal-header { background: linear-gradient(135deg, hsl(252 62% 30%), hsl(250 55% 20%)); color: #fff; box-shadow: inset 0 -3px 0 hsl(350 85% 46%); }
+
+@media (max-width: 640px) {
+  .app-shell main { padding-left: 12px !important; padding-right: 12px !important; }
+  .section-title { font-size: 1.35rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell .bg-card:hover, .brand-card:hover, .portal .bg-card:hover { transform: none; }
+}

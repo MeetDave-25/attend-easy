@@ -1,4 +1,6 @@
 import { Bell, Search, ChevronRight, Calendar, FileSpreadsheet, Moon, Sun } from "lucide-react";
+import { collegeDisplayName } from "@/components/shared/Brand";
+import { NotificationPermissionButton } from "@/lib/liveNotifications";
 import { motion } from "framer-motion";
 import { useLocation, Link } from "react-router-dom";
 import { useTimetableStore } from "@/store/timetableStore";
@@ -42,8 +44,8 @@ const TopBar = ({ onOpenImport }: TopBarProps) => {
     >
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-sm">
-        <span className="text-muted-foreground font-medium">{collegeConfig.collegeName}</span>
-        <ChevronRight className="w-4 h-4 text-muted-foreground/40" />
+        <span className="text-muted-foreground font-medium hidden sm:inline">{collegeDisplayName(collegeConfig.collegeName)}</span>
+        <ChevronRight className="w-4 h-4 text-muted-foreground/40 hidden sm:inline" />
         <span className="font-bold text-foreground">{tabLabels[activeTab] || activeTab}</span>
       </div>
 
@@ -66,7 +68,7 @@ const TopBar = ({ onOpenImport }: TopBarProps) => {
         </Link>
 
         {/* Excel Import */}
-        {onOpenImport && (
+        {onOpenImport && currentUser?.role === "hod" && (
           <motion.button
             whileHover={{ scale: 1.04 }}
             whileTap={{ scale: 0.97 }}
@@ -88,6 +90,8 @@ const TopBar = ({ onOpenImport }: TopBarProps) => {
         >
           {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-muted-foreground" />}
         </button>
+
+        <NotificationPermissionButton className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted" />
 
         {/* Notifications */}
         <Link
