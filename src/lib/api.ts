@@ -148,6 +148,17 @@ export const authAPI = {
         return response.data;
     },
 
+    /** HOD: create a login (another HOD, or a faculty/student account by hand). */
+    createAccount: async (data: { name: string; email: string; role: 'hod' | 'faculty' | 'student'; password: string }) => {
+        const response = await api.post<unknown, ApiEnvelope<{ id: string }>>('/auth/accounts', data);
+        return response.data;
+    },
+
+    /** HOD: remove a login. */
+    deleteAccount: async (id: string) => {
+        await api.delete(`/auth/accounts/${id}`);
+    },
+
     /** HOD: reset a faculty/student password to its default; returns the new password. */
     resetPassword: async (email: string) => {
         const response = await api.post<unknown, ApiEnvelope<{ password: string }>>('/auth/reset-password', { email });
@@ -210,6 +221,12 @@ export const studentsAPI = {
 
     delete: async (id: string) => {
         return api.delete(`/students/${id}`);
+    },
+
+    /** HOD: import many students; each gets a login (email + roll number). */
+    bulkImport: async (students: { name: string; rollNumber: string; email: string; year?: number; semester?: number; division?: string; batch?: string }[]) => {
+        const response = await api.post<unknown, ApiEnvelope<{ added: number; updated: number; loginsCreated: number; errors: string[] }>>('/students/bulk', { students });
+        return response.data;
     },
 };
 

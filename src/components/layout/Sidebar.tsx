@@ -60,6 +60,7 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
     { id: "timetable", label: "View Timetable", icon: Calendar, badge: timetableEntries.length || undefined, badgeTone: "muted" },
     { id: "reports", label: "Workload Report", icon: BarChart3, roles: ["hod"] },
     { id: "leave", label: "Leave & Substitutes", icon: UserCheck, roles: ["hod"] },
+    { id: "accounts", label: "People & Logins", icon: KeyRound, roles: ["hod"] },
     { id: "conflicts", label: "Conflicts", icon: AlertTriangle, roles: ["hod"], badge: errorCount || undefined, badgeTone: "red" },
     { id: "downloads", label: "Downloads", icon: Download },
   ] as Item[]).filter((i) => !i.roles || i.roles.includes(role));

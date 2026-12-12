@@ -24,6 +24,7 @@ import FacultyPortal from "@/pages/FacultyPortal";
 import { useUiStore } from "@/store/uiStore";
 import WorkloadReport from "../reports/WorkloadReport";
 import LeaveSubstitutes from "../leave/LeaveSubstitutes";
+import PeopleAndLogins from "../accounts/PeopleAndLogins";
 
 const Placeholder = ({ title, desc }: { title: string; desc: string }) => (
   <div className="flex flex-col items-center justify-center h-[60vh] text-center p-8 bg-card rounded-3xl border border-border shadow-sm">
@@ -114,6 +115,7 @@ const AppShell = () => {
                     <Route path="search" element={<Placeholder title="Timetable Search" desc="Quickly search for any faculty, subject, or classroom schedule across the entire college." />} />
                     <Route path="requests" element={<Placeholder title="Faculty Requests" desc="Manage leave requests, schedule swaps, and alternative arrangements." />} />
                     <Route path="leave" element={<LeaveSubstitutes />} />
+                    <Route path="accounts" element={<PeopleAndLogins />} />
                     <Route path="notifications" element={<NotificationCenter />} />
                     <Route path="reports" element={<WorkloadReport />} />
                     <Route path="downloads" element={<TimetableDownload />} />

@@ -208,6 +208,48 @@ router.get('/accounts', requireUser, requireHod, async (req, res) => {
     }
 });
 
+// HOD: create a login (e.g. your own HOD account, or a faculty/student login by hand)
+router.post('/accounts', requireUser, requireHod, async (req, res) => {
+    try {
+        const name = String(req.body?.name || '').trim();
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        const role = String(req.body?.role || '');
+        const password = String(req.body?.password || '');
+        if (!name || !/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Enter a name and a valid email.' } });
+        if (!['hod', 'faculty', 'student'].includes(role)) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Role must be HOD, faculty or student.' } });
+        if (password.length < 6) return res.status(400).json({ success: false, error: { code: 'WEAK_PASSWORD', message: 'The password must be at least 6 characters.' } });
+        const exists = await query('SELECT 1 FROM users WHERE LOWER(email) = $1', [email]);
+        if (exists.rowCount > 0) return res.status(409).json({ success: false, error: { code: 'DUPLICATE', message: 'An account with this email already exists.' } });
+        const hash = await bcrypt.hash(password, 10);
+        const created = await query(
+            'INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id, name, email, role',
+            [name, email, hash, role]
+        );
+        res.status(201).json({ success: true, data: created.rows[0], message: 'Account created.' });
+    } catch (error) {
+        console.error('Create account error:', error);
+        res.status(500).json({ success: false, error: { code: 'CREATE_ACCOUNT_ERROR', message: 'Could not create the account.' } });
+    }
+});
+
+// HOD: remove a login (never yourself, never the last HOD)
+router.delete('/accounts/:id', requireUser, requireHod, async (req, res) => {
+    try {
+        if (req.params.id === req.user.userId) return res.status(400).json({ success: false, error: { code: 'NOT_ALLOWED', message: 'You cannot remove your own account.' } });
+        const target = await query('SELECT role FROM users WHERE id = $1', [req.params.id]);
+        if (target.rowCount === 0) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Account not found.' } });
+        if (target.rows[0].role === 'hod') {
+            const hods = await query("SELECT COUNT(*)::int AS n FROM users WHERE role = 'hod'");
+            if (hods.rows[0].n <= 1) return res.status(400).json({ success: false, error: { code: 'LAST_HOD', message: 'Keep at least one HOD account.' } });
+        }
+        await query('DELETE FROM users WHERE id = $1', [req.params.id]);
+        res.json({ success: true, message: 'Account removed.' });
+    } catch (error) {
+        console.error('Delete account error:', error);
+        res.status(500).json({ success: false, error: { code: 'DELETE_ACCOUNT_ERROR', message: 'Could not remove the account.' } });
+    }
+});
+
 // HOD: reset someone's password to the default (faculty: default password, student: roll number)
 router.post('/reset-password', requireUser, requireHod, async (req, res) => {
     try {

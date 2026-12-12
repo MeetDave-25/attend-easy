@@ -34,6 +34,8 @@ interface StudentProfile {
   year: number;
   semester?: number;
   division?: string;
+  /** Practical batch (B1...): only this batch's practicals are shown. */
+  batch?: string;
   email: string;
 }
 
@@ -75,6 +77,7 @@ const StudentPortal = () => {
           year: student.year,
           semester: student.semester,
           division: student.division,
+          batch: student.batch || undefined,
           email: student.email,
         });
         setProfileError(null);
@@ -113,14 +116,16 @@ const StudentPortal = () => {
   const liveEntries = useMemo(() => timetableEntries.filter((entry) =>
     entry.semesterId === studentSemester?.id &&
     entry.divisionId === studentDivision?.id &&
+    (!entry.batch || !studentProfile?.batch || entry.batch.toUpperCase() === studentProfile.batch.toUpperCase()) &&
     entry.day === selectedDay
-  ), [timetableEntries, studentSemester?.id, studentDivision?.id, selectedDay]);
+  ), [timetableEntries, studentSemester?.id, studentDivision?.id, selectedDay, studentProfile?.batch]);
 
   const todayEntries = useMemo(() => timetableEntries.filter((entry) =>
     entry.semesterId === studentSemester?.id &&
     entry.divisionId === studentDivision?.id &&
+    (!entry.batch || !studentProfile?.batch || entry.batch.toUpperCase() === studentProfile.batch.toUpperCase()) &&
     entry.day === todayName
-  ).sort((left, right) => left.startTime.localeCompare(right.startTime)), [timetableEntries, studentSemester?.id, studentDivision?.id, todayName]);
+  ).sort((left, right) => left.startTime.localeCompare(right.startTime)), [timetableEntries, studentSemester?.id, studentDivision?.id, todayName, studentProfile?.batch]);
 
   const nextClass = todayEntries.find((entry) => {
     return minutesFromTime(entry.endTime) >= now.getHours() * 60 + now.getMinutes();

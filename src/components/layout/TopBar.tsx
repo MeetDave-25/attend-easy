@@ -24,9 +24,10 @@ const tabLabels: Record<string, string> = {
   conflicts: "Conflict Checker",
   search: "Search Timetable",
   requests: "Faculty Requests",
-  leave: "Leave Management",
+  leave: "Leave & Substitutes",
+  accounts: "People & Logins",
+  reports: "Workload Report",
   notifications: "Notifications",
-  reports: "Reports & Analytics",
   downloads: "Downloads & Export",
 };
 
