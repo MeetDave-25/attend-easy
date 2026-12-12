@@ -59,7 +59,7 @@ const ClassroomManager = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap gap-3 justify-between items-center">
         <div>
           <h2 className="section-title">Classrooms</h2>
           <p className="section-subtitle">Manage physical spaces, labs, and their capacities.</p>

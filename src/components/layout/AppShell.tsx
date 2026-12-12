@@ -23,6 +23,7 @@ import NotificationCenter from "../notifications/NotificationCenter";
 import FacultyPortal from "@/pages/FacultyPortal";
 import { useUiStore } from "@/store/uiStore";
 import WorkloadReport from "../reports/WorkloadReport";
+import BottomNav from "./BottomNav";
 import LeaveSubstitutes from "../leave/LeaveSubstitutes";
 import PeopleAndLogins from "../accounts/PeopleAndLogins";
 
@@ -71,8 +72,8 @@ const AppShell = () => {
       <div className="app-main flex-1 flex flex-col min-w-0 lg:ml-[288px] relative z-10">
         <TopBar onOpenImport={() => openImport()} />
 
-        <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 md:p-6 lg:p-8">
-          <div className="max-w-[1400px] mx-auto pb-20">
+        <main className="app-main-content flex-1 overflow-x-hidden overflow-y-auto px-3 pt-3 sm:px-4 md:p-6 lg:p-8">
+          <div className="max-w-[1400px] mx-auto lg:pb-20">
             <ErrorBoundary>
               <AnimatePresence mode="wait">
                 <motion.div
@@ -126,6 +127,7 @@ const AppShell = () => {
           </div>
         </main>
       </div>
+      <BottomNav />
     </div>
   );
 };

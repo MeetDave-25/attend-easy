@@ -401,14 +401,13 @@ const TimetableGeneratorV2 = () => {
       className="space-y-6 max-w-5xl mx-auto"
     >
       {/* Header */}
-      <div className="text-center space-y-3 mb-8">
-        <div className="w-16 h-16 mx-auto bg-primary/10 rounded-2xl flex items-center justify-center mb-4">
+      <div className="text-center space-y-2 sm:space-y-3 mb-4 sm:mb-8">
+        <div className="hidden sm:flex w-16 h-16 mx-auto bg-primary/10 rounded-2xl items-center justify-center mb-4">
           <Zap className="w-8 h-8 text-primary" />
         </div>
-        <h2 className="text-3xl font-bold tracking-tight">Smart Timetable Generator</h2>
-        <p className="text-muted-foreground max-w-xl mx-auto">
-          One click → fully scheduled week. Each subject goes to its assigned faculty.
-          Visiting faculty get exactly their set lecture count. No conflicts, no guesswork.
+        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">Smart Timetable Generator</h2>
+        <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto">
+          One click → a full week with no teacher, room or class clashes.
         </p>
       </div>
 
@@ -419,11 +418,11 @@ const TimetableGeneratorV2 = () => {
           System Readiness
         </h3>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3">
           {readinessItems.map(({ label, count, warn, hint, icon: Icon }) => (
             <div
               key={label}
-              className={`rounded-2xl border p-4 text-center ${
+              className={`rounded-2xl border p-2.5 sm:p-4 text-center ${
                 warn
                   ? "border-red-500/20 bg-red-500/5"
                   : "border-green-500/20 bg-green-500/5"

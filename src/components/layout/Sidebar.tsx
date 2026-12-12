@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  LayoutDashboard, Calendar, AlertTriangle, Download, Bell, LogOut, Menu, X, Zap,
+  LayoutDashboard, Calendar, AlertTriangle, Download, Bell, LogOut, X, Zap,
   PanelLeftClose, PanelLeftOpen, Check, FileSpreadsheet, Moon, Sun, BarChart3, UserCheck, KeyRound,
   type LucideIcon,
 } from "lucide-react";
@@ -13,6 +13,7 @@ import { notificationsForUser } from "@/lib/notifications";
 import { useSetupSteps } from "@/lib/setupSteps";
 import { toast } from "sonner";
 import { NavLink } from "../NavLink";
+import { useUiStore } from "@/store/uiStore";
 import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
 import ChangePasswordDialog from "@/components/shared/ChangePasswordDialog";
 
@@ -30,7 +31,18 @@ interface Item {
 }
 
 const Sidebar = ({ onOpenImport }: SidebarProps) => {
-  const [isOpen, setIsOpen] = useState(() => window.innerWidth >= 1024);
+  // Desktop: always visible. Phone: a drawer opened from the bottom bar's "More".
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => setIsDesktop(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  const menuOpen = useUiStore((s) => s.menuOpen);
+  const setMenuOpen = useUiStore((s) => s.setMenuOpen);
+  const isOpen = isDesktop || menuOpen;
+  const setIsOpen = (open: boolean) => setMenuOpen(open);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const { currentUser, notifications, collegeConfig, toggleDarkMode, isDarkMode, conflicts, timetableEntries } = useTimetableStore();
   const { steps, doneCount, total } = useSetupSteps();
@@ -97,16 +109,6 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
 
   return (
     <>
-      {/* Mobile toggle button */}
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        id="sidebar-toggle"
-        aria-label={isOpen ? "Close menu" : "Open menu"}
-        className="mobile-sidebar-toggle fixed bottom-5 right-5 z-50 p-3 rounded-2xl shadow-lg lg:hidden"
-      >
-        {isOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-      </button>
-
       {/* Mobile overlay */}
       <AnimatePresence>
         {isOpen && (
@@ -114,7 +116,7 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/50 z-30 lg:hidden"
+            className="fixed inset-0 bg-black/50 z-[55] lg:hidden"
             onClick={() => setIsOpen(false)}
           />
         )}
@@ -122,10 +124,10 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
 
       <motion.aside
         initial={false}
-        animate={{ x: isOpen ? 0 : -320, width: isCollapsed ? 88 : 280 }}
+        animate={{ x: isOpen ? 0 : -340, width: isDesktop ? (isCollapsed ? 88 : 280) : "min(300px, 86vw)" }}
         transition={{ type: "spring", damping: 30, stiffness: 250 }}
         className={cn(
-          "app-sidebar fixed left-0 lg:left-6 top-0 lg:top-6 h-full lg:h-[calc(100vh-3rem)] w-[280px] z-40 flex flex-col overflow-hidden lg:rounded-3xl",
+          "app-sidebar fixed left-0 lg:left-6 top-0 lg:top-6 h-full lg:h-[calc(100vh-3rem)] w-[min(300px,86vw)] lg:w-[280px] z-[60] lg:z-40 flex flex-col overflow-hidden rounded-r-3xl lg:rounded-3xl",
           isCollapsed && "sidebar-is-collapsed"
         )}
       >
@@ -143,6 +145,9 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
             {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
+          <button onClick={() => setIsOpen(false)} className="sidebar-icon-btn lg:hidden ml-auto" aria-label="Close menu">
+            <X className="w-5 h-5" />
           </button>
         </div>
 

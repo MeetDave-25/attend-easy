@@ -114,8 +114,8 @@ const TimetableViews = () => {
       </div>
 
       <div className="glass-card p-4 rounded-2xl space-y-5">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-          <label className="space-y-2 text-sm font-medium">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3">
+          <label className="space-y-1.5 text-xs sm:text-sm font-medium min-w-0">
             <span>Semester</span>
             <select
               value={selectedSemesterId || "all"}
@@ -128,7 +128,7 @@ const TimetableViews = () => {
           </label>
 
           {activeView === "student" ? (
-            <label className="space-y-2 text-sm font-medium">
+            <label className="space-y-1.5 text-xs sm:text-sm font-medium min-w-0">
               <span>Division</span>
               <select
                 value={selectedDivisionId || "all"}
@@ -140,7 +140,7 @@ const TimetableViews = () => {
               </select>
             </label>
           ) : (
-            <label className="space-y-2 text-sm font-medium">
+            <label className="space-y-1.5 text-xs sm:text-sm font-medium min-w-0">
               <span>Faculty filter</span>
               <select value={selectedFacultyId} onChange={event => setSelectedFacultyId(event.target.value)} className="w-full h-11 rounded-xl border border-border bg-background px-3 text-sm">
                 <option value="all">All faculty · complete details</option>
@@ -149,7 +149,7 @@ const TimetableViews = () => {
             </label>
           )}
 
-          <label className="space-y-2 text-sm font-medium">
+          <label className="space-y-1.5 text-xs sm:text-sm font-medium min-w-0">
             <span>Format</span>
             <select value={layout} onChange={event => setLayout(event.target.value as "daily" | "weekly")} className="w-full h-11 rounded-xl border border-border bg-background px-3 text-sm">
               <option value="daily">College daily sheet</option>
@@ -158,7 +158,7 @@ const TimetableViews = () => {
           </label>
 
           {layout === "daily" ? (
-            <label className="space-y-2 text-sm font-medium">
+            <label className="space-y-1.5 text-xs sm:text-sm font-medium min-w-0">
               <span>Day</span>
               <select value={selectedDay} onChange={event => setSelectedDay(event.target.value)} className="w-full h-11 rounded-xl border border-border bg-background px-3 text-sm">
                 {availableDays.map(day => <option key={day} value={day}>{day}</option>)}

@@ -39,7 +39,7 @@ const DashboardOverview = () => {
   return (
     <motion.div initial="hidden" animate="show" transition={{ staggerChildren: 0.06 }} className="space-y-6">
       {/* Hero: greeting + the one thing to do next */}
-      <motion.div variants={fade} className="workspace-hero relative overflow-hidden rounded-2xl p-7 md:p-8 text-white">
+      <motion.div variants={fade} className="workspace-hero relative overflow-hidden rounded-2xl p-5 sm:p-7 md:p-8 text-white">
         <div className="relative z-10 flex flex-col md:flex-row md:items-end md:justify-between gap-6">
           <div className="max-w-xl flex items-start gap-4">
             <div className="hidden sm:block rounded-2xl bg-white/95 p-2 shadow-[0_10px_24px_-10px_rgba(0,0,0,0.5)]">
@@ -49,7 +49,7 @@ const DashboardOverview = () => {
             <p className="text-white/60 text-sm mb-1">
               {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
             </p>
-            <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight">
               {greeting}, {currentUser?.name?.split(" ")[0] || "Admin"}
             </h1>
             {!allDone && nextStep ? (

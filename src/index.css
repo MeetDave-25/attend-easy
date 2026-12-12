@@ -815,3 +815,42 @@ img, svg, video { max-width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   .app-shell .bg-card:hover, .brand-card:hover, .portal .bg-card:hover { transform: none; }
 }
+
+/* ── Mobile app shell: bottom tab bar + safe areas (phones) ───────────────── */
+.bottom-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+  background: hsl(var(--card) / 0.96);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid hsl(var(--border));
+  box-shadow: 0 -8px 24px -12px hsl(252 50% 20% / 0.18);
+}
+.bottom-nav-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 52px; border-radius: 14px; font-size: 11px; font-weight: 600;
+  color: hsl(var(--muted-foreground)); -webkit-tap-highlight-color: transparent;
+  transition: color .15s ease, background .15s ease;
+}
+.bottom-nav-item.active { color: hsl(var(--primary)); background: hsl(var(--accent)); }
+.dark .bottom-nav-item.active { color: #fff; }
+.bottom-nav-item:active { transform: scale(0.96); }
+.bottom-nav-badge {
+  position: absolute; top: -6px; right: -10px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; background: hsl(350 80% 46%); color: #fff; font-size: 10px; font-weight: 700;
+  display: grid; place-items: center; border: 2px solid hsl(var(--card));
+}
+@media (max-width: 1023px) {
+  /* room for the bottom bar so nothing hides behind it */
+  .app-main-content { padding-bottom: calc(88px + env(safe-area-inset-bottom)) !important; }
+  .app-topbar { padding-top: env(safe-area-inset-top); height: calc(56px + env(safe-area-inset-top)); }
+  .app-shell .section-title { font-size: 1.3rem; }
+  .app-shell .section-subtitle { font-size: .8rem; }
+  /* calmer cards on small screens */
+  .app-shell .bg-card, .app-shell .glass-card { border-radius: 14px; }
+  .app-shell .bg-card:hover, .app-shell .stat-card:hover { transform: none; }
+}
+/* Toasts above the bottom bar on phones */
+@media (max-width: 1023px) {
+  [data-sonner-toaster][data-y-position="bottom"] { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+}

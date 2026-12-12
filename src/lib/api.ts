@@ -359,6 +359,7 @@ export const syncAPI = {
             leaveEntries?: LeaveEntry[];
             substitutions?: Substitution[];
             requests?: Request[];
+            version?: number;
         }>>('/sync', { timeout: SYNC_TIMEOUT_MS }));
         return response.data;
     },
@@ -375,8 +376,16 @@ export const syncAPI = {
         leaveEntries?: LeaveEntry[];
         substitutions?: Substitution[];
         requests?: Request[];
+        /** Version this device loaded; the server refuses the save if someone saved a newer one. */
+        baseVersion?: number;
     }) => {
-        const response = await retrySharedRequest(() => api.post<unknown, ApiEnvelope<null>>('/sync', state, { timeout: SYNC_TIMEOUT_MS }));
+        const response = await retrySharedRequest(() => api.post<unknown, ApiEnvelope<{ version: number } | null>>('/sync', state, { timeout: SYNC_TIMEOUT_MS }));
+        return response.data;
+    },
+
+    /** Teacher: save only my own leave + notifications I created. */
+    savePersonal: async (data: { leaveEntries: LeaveEntry[]; notifications: Notification[] }) => {
+        const response = await retrySharedRequest(() => api.post<unknown, ApiEnvelope<{ version: number }>>('/sync/personal', data, { timeout: SYNC_TIMEOUT_MS }));
         return response.data;
     },
 };

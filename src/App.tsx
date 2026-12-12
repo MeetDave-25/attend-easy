@@ -11,6 +11,8 @@ import StudentPortal from "./pages/StudentPortal";
 import ModernSplashScreen from "./components/shared/ModernSplashScreen";
 import ErrorBoundary from "./components/shared/ErrorBoundary";
 import { useTimetableStore } from "./store/timetableStore";
+import { useUiStore } from "./store/uiStore";
+import { toast } from "sonner";
 import { syncAPI } from "./lib/api";
 import { LiveNotifications, runRemoteUpdate } from "./lib/liveNotifications";
 
@@ -45,152 +47,173 @@ const App = () => {
 
   useEffect(() => {
     if (!currentUserId) return;
-    // Offline/local accounts have no server session — keep everything in this browser.
-    if (currentUserId.startsWith("local-")) return;
+    const setSync = useUiStore.getState().setSyncStatus;
+    // Offline demo accounts have no server session — everything stays in this browser.
+    if (currentUserId.startsWith("local-")) { setSync("demo", "Demo mode — changes stay on this device"); return; }
 
-    let isDisposed = false;
-    let isHydrated = false;
+    const role = useTimetableStore.getState().currentUser?.role;
+    const myFacultyId = () => useTimetableStore.getState().currentUser?.facultyId;
+    let disposed = false;
+    let version: number | undefined;      // server version this device last loaded/saved
+    let pending = false;                   // local changes not yet on the server
+    let loading = false;
+    let saving = false;
+    let loadedOnce = false;
+    let applyingRemote = false;
+    let errorToastShown = false;
     let saveTimer: number | undefined;
-    let loadInProgress = false;
-    let syncErrorShown = false;
-    let localRevision = 0;
-    let lastSyncedRevision = 0;
-    let applyingRemoteState = false;
+    let retryTimer: number | undefined;
 
-    const reportSyncError = (message: string, error: unknown) => {
-      // Silently log — the app works from localStorage when the server is unreachable.
-      // We intentionally do NOT show a toast here because:
-      //   1. The timetable system works fully offline using Zustand + localStorage
-      //   2. Free hosting backends (Render, Railway) go to sleep and take time to wake
-      //   3. Showing an error on every load is confusing when the app still works fine
-      if (!syncErrorShown) {
-        syncErrorShown = true;
-        console.warn('[Sync]', message, error instanceof Error ? error.message : error);
+    const unionById = <T extends { id: string }>(a: T[], b: T[]) => {
+      const map = new Map<string, T>();
+      for (const item of [...b, ...a]) map.set(item.id, item);
+      return [...map.values()];
+    };
+
+    const hasLocalData = () => {
+      const st = useTimetableStore.getState();
+      return st.faculty.length > 0 || st.subjects.length > 0 || st.classrooms.length > 0 || st.semesters.length > 0 || st.timetableEntries.length > 0;
+    };
+
+    type Remote = Awaited<ReturnType<typeof syncAPI.getState>>;
+    /** Put server data into the store. keepLocal = this device has unsaved changes to merge. */
+    const applyRemote = (remote: Remote) => {
+      const local = useTimetableStore.getState();
+      const remoteNotifications = Array.isArray(remote.notifications) ? remote.notifications : [];
+      const remoteLeave = Array.isArray(remote.leaveEntries) ? remote.leaveEntries : [];
+      const { collegeConfig, version: _v, ...shared } = remote;
+      let data: Parameters<typeof local.hydrateSharedData>[0];
+      if (role === "hod" && pending) {
+        // HOD's own edits win; only add what others created meanwhile (teacher leave, notifications).
+        data = { leaveEntries: unionById(local.leaveEntries, remoteLeave), notifications: unionById(local.notifications, remoteNotifications) };
+      } else if (role === "faculty" && pending) {
+        const me = myFacultyId();
+        data = {
+          ...shared, ...(collegeConfig ? { collegeConfig } : {}),
+          leaveEntries: [...remoteLeave.filter(l => l.facultyId !== me), ...local.leaveEntries.filter(l => l.facultyId === me)],
+          notifications: unionById(local.notifications, remoteNotifications),
+        };
+      } else {
+        data = { ...shared, notifications: remoteNotifications, leaveEntries: remoteLeave, ...(collegeConfig ? { collegeConfig } : {}) };
       }
+      applyingRemote = true;
+      // Marked remote so new notifications from others pop up live (toast + vibration + system tray).
+      void runRemoteUpdate(() => useTimetableStore.getState().hydrateSharedData(data));
+      applyingRemote = false;
     };
 
-    const getPayload = () => {
-      const state = useTimetableStore.getState();
-      return {
-        faculty: state.faculty,
-        subjects: state.subjects,
-        classrooms: state.classrooms,
-        semesters: state.semesters,
-        timeSlots: state.timeSlots,
-        timetableEntries: state.timetableEntries,
-        notifications: state.notifications,
-        collegeConfig: state.collegeConfig,
-        // Leave, substitutes and requests are shared too, so every device sees absences.
-        leaveEntries: state.leaveEntries,
-        substitutions: state.substitutions,
-        requests: state.requests,
-      };
-    };
-
-    const hasWorkspaceData = (state: ReturnType<typeof useTimetableStore.getState>) =>
-      state.collegeConfig.isConfigured ||
-      state.faculty.length > 0 ||
-      state.subjects.length > 0 ||
-      state.classrooms.length > 0 ||
-      state.semesters.length > 0 ||
-      state.timeSlots.length > 0 ||
-      state.timetableEntries.length > 0 ||
-      state.notifications.length > 0;
-
-    const saveToServer = async (revision = localRevision) => {
-      if (isDisposed || !isHydrated || loadInProgress) return;
-      try {
-        await syncAPI.saveState(getPayload());
-        lastSyncedRevision = Math.max(lastSyncedRevision, revision);
-      } catch (error) {
-        reportSyncError("Shared workspace save failed:", error);
-      }
-    };
-
-    const unsubscribe = useTimetableStore.subscribe((state, previousState) => {
-      const changed = state.collegeConfig !== previousState.collegeConfig ||
-        state.faculty !== previousState.faculty ||
-        state.subjects !== previousState.subjects ||
-        state.classrooms !== previousState.classrooms ||
-        state.semesters !== previousState.semesters ||
-        state.timeSlots !== previousState.timeSlots ||
-        state.timetableEntries !== previousState.timetableEntries ||
-        state.notifications !== previousState.notifications ||
-        state.leaveEntries !== previousState.leaveEntries ||
-        state.substitutions !== previousState.substitutions ||
-        state.requests !== previousState.requests;
-      if (!changed) return;
-
-      if (!applyingRemoteState) localRevision += 1;
-
-      if (!isHydrated) return;
+    const scheduleSave = (delay = 700) => {
       if (saveTimer) window.clearTimeout(saveTimer);
-      if (applyingRemoteState) return;
-      saveTimer = window.setTimeout(() => { void saveToServer(); }, 700);
-    });
+      saveTimer = window.setTimeout(() => { void save(); }, delay);
+    };
 
-    const loadFromServer = async () => {
-      if (isDisposed || loadInProgress) return;
-      loadInProgress = true;
-      const revisionAtLoadStart = localRevision;
-      isHydrated = false;
+    const load = async () => {
+      if (disposed || loading || saving) return;
+      loading = true;
+      if (!loadedOnce) setSync("loading", "Loading college data…");
       try {
         const remote = await syncAPI.getState();
-        if (isDisposed) return;
-        const remoteNotifications = Array.isArray(remote.notifications) ? remote.notifications : [];
-
-        const localState = useTimetableStore.getState();
-        const remoteHasData = Boolean(
-          remote.collegeConfig?.isConfigured ||
-          remote.faculty.length ||
-          remote.subjects.length ||
-          remote.classrooms.length ||
-          remote.semesters.length ||
-          remote.timeSlots.length ||
-          remote.timetableEntries.length ||
-          remoteNotifications.length
-        );
-
-        if (remoteHasData) {
-          if (localRevision === revisionAtLoadStart && localRevision === lastSyncedRevision) {
-            const { collegeConfig, ...sharedData } = remote;
-            applyingRemoteState = true;
-            // Marked as remote so new notifications from other users pop up live (toast + vibration + system tray).
-            void runRemoteUpdate(() => useTimetableStore.getState().hydrateSharedData({
-              ...sharedData,
-              notifications: remoteNotifications,
-              ...(collegeConfig ? { collegeConfig } : {}),
-            }));
-            applyingRemoteState = false;
-            lastSyncedRevision = localRevision;
-          }
-        } else if (hasWorkspaceData(localState) && localRevision === revisionAtLoadStart) {
-          // The browser may have the first local copy while the server is empty.
-          // Mark it pending so it is uploaded after this read finishes.
-          localRevision = Math.max(localRevision, 1);
+        if (disposed) return;
+        version = remote.version ?? 0;
+        const remoteEmpty = !remote.collegeConfig?.isConfigured && !remote.faculty.length && !remote.subjects.length
+          && !remote.semesters.length && !remote.timetableEntries.length;
+        if (role === "hod" && remoteEmpty && hasLocalData()) {
+          // First upload: the server is empty and this HOD device already has the college data.
+          pending = true;
+        } else {
+          applyRemote(remote);
         }
-        isHydrated = true;
+        loadedOnce = true;
+        if (!pending) setSync("saved", "Up to date");
       } catch (error) {
-        applyingRemoteState = false;
-        isHydrated = true;
-        reportSyncError("Shared workspace load failed:", error);
+        setSync("error", "Can't reach the server — retrying…");
+        if (retryTimer) window.clearTimeout(retryTimer);
+        retryTimer = window.setTimeout(() => { void load(); }, 10_000);
+        console.warn("[Sync] load failed:", error instanceof Error ? error.message : error);
       } finally {
-        loadInProgress = false;
-        if (!isDisposed && isHydrated && localRevision > lastSyncedRevision) {
-          void saveToServer(localRevision);
-        }
+        loading = false;
+        if (!disposed && loadedOnce && pending) scheduleSave(0);
       }
     };
 
-    void loadFromServer();
-    const refreshOnFocus = () => { void loadFromServer(); };
+    const save = async () => {
+      if (disposed || !loadedOnce || loading || saving || !pending) return;
+      if (role !== "hod" && role !== "faculty") { pending = false; return; }
+      saving = true;
+      pending = false;
+      setSync("saving", "Saving…");
+      try {
+        const st = useTimetableStore.getState();
+        if (role === "hod") {
+          const result = await syncAPI.saveState({
+            faculty: st.faculty, subjects: st.subjects, classrooms: st.classrooms, semesters: st.semesters,
+            timeSlots: st.timeSlots, timetableEntries: st.timetableEntries, notifications: st.notifications,
+            collegeConfig: st.collegeConfig, leaveEntries: st.leaveEntries, substitutions: st.substitutions,
+            requests: st.requests, baseVersion: version,
+          });
+          if (result && typeof result.version === "number") version = result.version;
+        } else {
+          const me = myFacultyId();
+          const result = await syncAPI.savePersonal({
+            leaveEntries: st.leaveEntries.filter(l => l.facultyId === me),
+            notifications: st.notifications,
+          });
+          if (result && typeof result.version === "number") version = result.version;
+        }
+        errorToastShown = false;
+        setSync("saved", "Saved — everyone can see it");
+      } catch (error) {
+        pending = true;
+        const status = (error as { status?: number })?.status;
+        const message = error instanceof Error ? error.message : "Save failed";
+        if (status === 409) {
+          // Someone saved a newer version: load it, merge our edits, then save again.
+          saving = false;
+          setSync("saving", "Merging with changes from another device…");
+          await load();
+          return;
+        }
+        if (status === 403 || status === 400) {
+          pending = false;
+          setSync("error", message);
+          if (!errorToastShown) { toast.error("Not saved to the server", { description: message }); errorToastShown = true; }
+          return;
+        }
+        setSync("error", "Not saved — retrying…");
+        if (!errorToastShown) {
+          toast.error("Your changes are not on the server yet", { description: `${message}. The app keeps trying automatically.` });
+          errorToastShown = true;
+        }
+        if (retryTimer) window.clearTimeout(retryTimer);
+        retryTimer = window.setTimeout(() => { void save(); }, 15_000);
+      } finally {
+        saving = false;
+      }
+    };
+
+    const unsubscribe = useTimetableStore.subscribe((state, prev) => {
+      if (applyingRemote || role === "student") return;
+      const changed = role === "hod"
+        ? (state.collegeConfig !== prev.collegeConfig || state.faculty !== prev.faculty || state.subjects !== prev.subjects ||
+          state.classrooms !== prev.classrooms || state.semesters !== prev.semesters || state.timeSlots !== prev.timeSlots ||
+          state.timetableEntries !== prev.timetableEntries || state.notifications !== prev.notifications ||
+          state.leaveEntries !== prev.leaveEntries || state.substitutions !== prev.substitutions || state.requests !== prev.requests)
+        : (state.leaveEntries !== prev.leaveEntries || state.notifications !== prev.notifications);
+      if (!changed) return;
+      pending = true;
+      if (loadedOnce) { setSync("saving", "Saving…"); scheduleSave(); }
+    });
+
+    void load();
+    const refreshOnFocus = () => { void load(); };
     window.addEventListener("focus", refreshOnFocus);
-    const refreshTimer = window.setInterval(() => { void loadFromServer(); }, 30000);
+    // Others see changes within ~15 seconds.
+    const refreshTimer = window.setInterval(() => { if (!pending) void load(); }, 15_000);
 
     return () => {
-      isDisposed = true;
-      isHydrated = false;
+      disposed = true;
       if (saveTimer) window.clearTimeout(saveTimer);
+      if (retryTimer) window.clearTimeout(retryTimer);
       window.clearInterval(refreshTimer);
       window.removeEventListener("focus", refreshOnFocus);
       unsubscribe();

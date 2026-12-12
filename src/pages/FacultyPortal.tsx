@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Bell, CalendarDays, CalendarX2, Clock3, LogOut, MapPin, UserCheck, CalendarRange, XCircle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,10 @@ const FacultyPortal = () => {
     substitutions, collegeConfig, leaveEntries, addLeave, deleteLeave, addNotification,
   } = useTimetableStore();
   const [now, setNow] = useState(() => new Date());
-  const [tab, setTab] = useState<Tab>("today");
+  // Tab lives in the address (?tab=week) so the phone bottom bar can switch it.
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = (["today", "week", "leave"] as const).includes(params.get("tab") as Tab) ? (params.get("tab") as Tab) : "today";
+  const setTab = (t: Tab) => setParams(t === "today" ? {} : { tab: t });
   const todayIso = isoDate(now);
   const today = weekdayOf(todayIso);
 
@@ -152,13 +156,13 @@ const FacultyPortal = () => {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 animate-fade-in">
-      <section className="brand-hero relative overflow-hidden rounded-2xl p-6">
+      <section className="brand-hero relative overflow-hidden rounded-2xl p-4 sm:p-6">
         <div className="relative z-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div className="flex items-center gap-4">
             <div className="hidden sm:block rounded-2xl bg-white/95 p-2"><BrandLogo size={56} /></div>
             <div>
               <p className="text-sm text-white/70">{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })} · {collegeDisplayName(collegeConfig.collegeName)}</p>
-              <h1 className="mt-1 text-2xl md:text-3xl font-bold">Hello, {me?.name || currentUser?.name || "Faculty"}</h1>
+              <h1 className="mt-1 text-xl sm:text-2xl md:text-3xl font-bold leading-tight">Hello, {me?.name || currentUser?.name || "Faculty"}</h1>
               <p className="mt-1 text-sm text-white/80 flex items-center gap-1.5">
                 {myLeaveToday
                   ? <><XCircle className="h-4 w-4" /> Marked absent today (on leave)</>
@@ -166,8 +170,8 @@ const FacultyPortal = () => {
               </p>
             </div>
           </div>
-          <div className="rounded-2xl bg-white/12 border border-white/15 px-5 py-3 text-center">
-            <p className="text-3xl font-bold">{myLeaveToday ? 0 : activeToday.length}</p>
+          <div className="flex sm:block items-center gap-3 rounded-2xl bg-white/12 border border-white/15 px-4 py-2.5 sm:px-5 sm:py-3 sm:text-center">
+            <p className="text-2xl sm:text-3xl font-bold">{myLeaveToday ? 0 : activeToday.length}</p>
             <p className="text-xs uppercase tracking-wide text-white/70">Classes today</p>
           </div>
         </div>
@@ -179,7 +183,7 @@ const FacultyPortal = () => {
         </div>
       ) : (
         <>
-          <div className="inline-flex rounded-xl border border-border bg-card p-1 shadow-[var(--shadow-3d)]">
+          <div className="hidden lg:inline-flex rounded-xl border border-border bg-card p-1 shadow-[var(--shadow-3d)]">
             {tabs.map(t => (
               <button key={t.id} onClick={() => setTab(t.id)}
                 className={cn("inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
@@ -275,7 +279,7 @@ const FacultyPortal = () => {
         </>
       )}
 
-      <Button variant="outline" onClick={() => { setCurrentUser(null); authAPI.logout(); }} className="w-full sm:w-auto"><LogOut className="mr-2 h-4 w-4" />Log out</Button>
+      <Button variant="outline" onClick={() => { setCurrentUser(null); authAPI.logout(); }} className="hidden lg:inline-flex"><LogOut className="mr-2 h-4 w-4" />Log out</Button>
     </div>
   );
 };

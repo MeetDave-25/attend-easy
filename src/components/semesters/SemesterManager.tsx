@@ -87,7 +87,7 @@ const SemesterManager = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap gap-3 justify-between items-center">
         <div>
           <h2 className="section-title">Semesters & Divisions</h2>
           <p className="section-subtitle">Manage academic terms and student cohorts.</p>
@@ -126,13 +126,13 @@ const SemesterManager = () => {
       <div className="space-y-6">
         {semesters.sort((a, b) => a.number - b.number).map((sem) => (
           <div key={sem.id} className="glass-card rounded-2xl overflow-hidden">
-            <div className="bg-secondary/30 p-4 border-b border-border flex justify-between items-center">
-              <div className="flex items-center gap-3">
+            <div className="bg-secondary/30 p-4 border-b border-border flex flex-wrap gap-3 justify-between items-center">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                 <h3 className="text-lg font-bold">Year {yearOfSemester(sem.number)} · Semester {sem.number}</h3>
                 <Badge variant={sem.isActive ? "success" : "secondary"}>{sem.isActive ? "Active" : "Inactive"}</Badge>
-                <span className="text-sm text-muted-foreground ml-2">Academic Year: {sem.year}</span>
+                <span className="text-sm text-muted-foreground hidden sm:inline">Academic Year: {sem.year}</span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 shrink-0">
                 <Button variant="outline" size="sm" onClick={() => openDivForm(sem.id)} className="gap-1 h-8">
                   <Plus className="w-3 h-3" /> Add Division
                 </Button>

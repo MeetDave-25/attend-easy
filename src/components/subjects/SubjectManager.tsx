@@ -77,7 +77,7 @@ const SubjectManager = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap gap-3 justify-between items-center">
         <div>
           <h2 className="section-title">Subjects</h2>
           <p className="section-subtitle">Manage curriculum and workload requirements.</p>
@@ -125,7 +125,39 @@ const SubjectManager = () => {
           tip="Add faculty first, so you can pick who teaches each subject."
         />
       ) : (
-      <div className="bg-card border rounded-2xl overflow-hidden shadow-sm">
+      <>
+      {/* Phones: one card per subject */}
+      <ul className="md:hidden space-y-2.5">
+        {filteredSubjects.map((subject) => {
+          const assignedFaculty = faculty.find(f => f.id === subject.facultyId);
+          return (
+            <li key={subject.id} className="bg-card border border-border rounded-2xl p-3.5">
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold leading-snug">{subject.name}</p>
+                  <p className="text-xs text-muted-foreground font-mono">{subject.code}</p>
+                </div>
+                <Badge variant={subject.type === 'lab' ? 'lab' : 'theory'}>{subject.type}</Badge>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <span>Year {getSubjectYear(subject)}</span>
+                <span>Sem {subject.semester} · Div {subject.division}</span>
+                <span>{subject.lectureCountPerWeek}/week{(subject.blockSize || 1) > 1 ? ` · ${subject.blockSize}-period blocks` : ""}</span>
+              </div>
+              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border pt-2.5">
+                <span className="text-sm truncate">{assignedFaculty ? assignedFaculty.name : <span className="text-muted-foreground italic">Auto teacher</span>}</span>
+                <span className="flex shrink-0">
+                  <Button variant="ghost" size="icon" onClick={() => openForm(subject)} aria-label={`Edit ${subject.name}`}><Edit2 className="w-4 h-4 text-blue-500" /></Button>
+                  <Button variant="ghost" size="icon" onClick={() => handleDelete(subject.id)} aria-label={`Delete ${subject.name}`}><Trash2 className="w-4 h-4 text-red-500" /></Button>
+                </span>
+              </div>
+            </li>
+          );
+        })}
+        {filteredSubjects.length === 0 && <li className="text-center py-8 text-sm text-muted-foreground">No subjects found</li>}
+      </ul>
+
+      <div className="hidden md:block bg-card border rounded-2xl overflow-hidden shadow-sm">
         <table className="data-table">
           <thead>
             <tr>
@@ -168,6 +200,7 @@ const SubjectManager = () => {
           </tbody>
         </table>
       </div>
+      </>
       )}
 
       <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>

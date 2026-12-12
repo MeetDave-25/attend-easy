@@ -242,6 +242,7 @@ router.get('/', requireSyncUser, async (req, res) => {
                 leaveEntries: Array.isArray(extras.leaveEntries) ? extras.leaveEntries : [],
                 substitutions: Array.isArray(extras.substitutions) ? extras.substitutions : [],
                 requests: Array.isArray(extras.requests) ? extras.requests : [],
+                version: Number(extras.version) || 0,
             },
         });
     } catch (error) {
@@ -254,6 +255,11 @@ router.get('/', requireSyncUser, async (req, res) => {
 // This app currently has one college workspace, so every authenticated device
 // sees the same data. The transaction prevents half an import being visible.
 router.post('/', requireSyncUser, async (req, res) => {
+    // Only the HOD replaces the shared college data. Teachers save their own leave via POST /sync/personal,
+    // so an old copy on a teacher's phone can never overwrite the HOD's latest upload.
+    if (req.user?.role !== 'hod') {
+        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Only the HOD can change the shared college data.' } });
+    }
     const client = await pool.connect();
     try {
         const {
@@ -288,6 +294,14 @@ router.post('/', requireSyncUser, async (req, res) => {
         await ensureNotificationsTable(client);
         await ensureExtras(client);
         await client.query('BEGIN');
+
+        // Optimistic lock: refuse to overwrite a newer version than the one this device loaded.
+        const versionRow = await client.query("SELECT data FROM workspace_extras WHERE key = 'version' FOR UPDATE");
+        const currentVersion = Number(versionRow.rows[0]?.data) || 0;
+        if (body.baseVersion !== undefined && body.baseVersion !== null && Number(body.baseVersion) !== currentVersion) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, error: { code: 'VERSION_CONFLICT', message: 'The college data changed on another device. Loading the latest version.' }, data: { version: currentVersion } });
+        }
         await client.query('TRUNCATE TABLE timetable_entries, time_slots, divisions, semesters, classrooms, subjects, faculty, college_config CASCADE');
         await client.query('DELETE FROM notifications');
 
@@ -421,6 +435,13 @@ router.post('/', requireSyncUser, async (req, res) => {
             );
         }
 
+        const newVersion = currentVersion + 1;
+        await client.query(
+            `INSERT INTO workspace_extras (key, data, updated_at) VALUES ('version', $1, NOW())
+             ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+            [json(newVersion)]
+        );
+
         await client.query('COMMIT');
 
         // HOD saved the workspace: make sure every teacher can sign in (email + default password).
@@ -428,11 +449,63 @@ router.post('/', requireSyncUser, async (req, res) => {
         if (req.user?.role === 'hod') {
             try { logins = await ensureFacultyLogins(pool, faculty); } catch (error) { console.error('Faculty login setup failed:', error.message); }
         }
-        res.json({ success: true, data: logins ? { logins } : null });
+        res.json({ success: true, data: { version: newVersion, ...(logins ? { logins } : {}) } });
     } catch (error) {
         await client.query('ROLLBACK');
         console.error('Error during sync commit:', error);
         res.status(500).json({ success: false, error: { message: syncErrorMessage(error) } });
+    } finally {
+        client.release();
+    }
+});
+
+// Teacher: save only my own leave and the notifications I created (e.g. "on leave"), merged into
+// the shared data. Never touches timetable, faculty, subjects or other teachers' leave.
+router.post('/personal', requireSyncUser, async (req, res) => {
+    if (req.user?.role !== 'faculty') {
+        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Only teachers use this.' } });
+    }
+    const client = await pool.connect();
+    try {
+        await ensureExtras(client);
+        await ensureNotificationsTable(client);
+        const me = await client.query('SELECT faculty_id FROM users WHERE id = $1', [req.user.userId]);
+        const facultyId = me.rows[0]?.faculty_id;
+        if (!facultyId) return res.status(400).json({ success: false, error: { code: 'NOT_LINKED', message: 'Your login is not linked to a faculty record yet.' } });
+
+        await client.query('BEGIN');
+        const current = await client.query("SELECT key, data FROM workspace_extras WHERE key IN ('leaveEntries', 'version') FOR UPDATE");
+        const stored = Object.fromEntries(current.rows.map((r) => [r.key, r.data]));
+        const others = (Array.isArray(stored.leaveEntries) ? stored.leaveEntries : []).filter((l) => l?.facultyId !== facultyId);
+        const mine = asArray(req.body?.leaveEntries)
+            .filter((l) => l && l.facultyId === facultyId && typeof l.date === 'string')
+            .map((l) => ({ id: cleanText(l.id, generatedId('leave', 0)), facultyId, date: l.date.slice(0, 10), reason: cleanText(l.reason, 'Leave').slice(0, 200), status: 'approved' }));
+        await client.query(
+            `INSERT INTO workspace_extras (key, data, updated_at) VALUES ('leaveEntries', $1, NOW())
+             ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+            [json([...others, ...mine])]
+        );
+        // Add notifications this teacher created that the server does not have yet.
+        const { notifications } = normalizeSnapshot({ notifications: asArray(req.body?.notifications) });
+        for (const n of notifications.slice(0, 50)) {
+            await client.query(
+                `INSERT INTO notifications (id, type, title, message, for_role, for_user_id, is_read, created_at, scheduled_for)
+                 VALUES ($1, $2, $3, $4, $5, $6, false, $7, $8) ON CONFLICT (id) DO NOTHING`,
+                [n.id, n.type, n.title, n.message, n.forRole, n.forUserId, n.createdAt, n.scheduledFor]
+            );
+        }
+        const newVersion = (Number(stored.version) || 0) + 1;
+        await client.query(
+            `INSERT INTO workspace_extras (key, data, updated_at) VALUES ('version', $1, NOW())
+             ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+            [json(newVersion)]
+        );
+        await client.query('COMMIT');
+        res.json({ success: true, data: { version: newVersion, leaveCount: mine.length } });
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        console.error('Personal sync error:', error);
+        res.status(500).json({ success: false, error: { code: 'PERSONAL_SYNC_ERROR', message: 'Could not save your leave.' } });
     } finally {
         client.release();
     }

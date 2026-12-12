@@ -1,5 +1,6 @@
 import { Bell, Search, ChevronRight, Calendar, FileSpreadsheet, Moon, Sun } from "lucide-react";
-import { collegeDisplayName } from "@/components/shared/Brand";
+import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
+import SyncStatus from "./SyncStatus";
 import { NotificationPermissionButton } from "@/lib/liveNotifications";
 import { motion } from "framer-motion";
 import { useLocation, Link } from "react-router-dom";
@@ -36,37 +37,29 @@ const TopBar = ({ onOpenImport }: TopBarProps) => {
   const location = useLocation();
   const activeTab = location.pathname.split("/")[2] || "dashboard";
   const unreadCount = notificationsForUser(notifications, currentUser).filter((n) => !n.isRead).length;
+  const facultyTab = new URLSearchParams(location.search).get("tab");
+  const pageTitle = currentUser?.role === "faculty" && activeTab === "dashboard"
+    ? (facultyTab === "week" ? "My week" : facultyTab === "leave" ? "Leave" : "Today")
+    : (tabLabels[activeTab] || activeTab);
 
   return (
     <motion.header
       initial={{ opacity: 0, y: -20 }}
       animate={{ opacity: 1, y: 0 }}
-      className="h-16 mt-0 lg:mt-4 mx-0 lg:mx-6 mb-4 flex items-center justify-between pl-16 pr-5 lg:px-5 border border-border/80 bg-card/90 backdrop-blur-2xl z-20 lg:rounded-2xl shadow-sm relative"
+      className="app-topbar h-14 lg:h-16 mt-0 lg:mt-4 mx-0 lg:mx-6 mb-1 lg:mb-4 flex items-center justify-between px-3 sm:px-5 border-b lg:border border-border/80 bg-card/90 backdrop-blur-2xl z-30 lg:rounded-2xl shadow-sm sticky top-0 lg:relative"
     >
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm">
-        <span className="text-muted-foreground font-medium hidden sm:inline">{collegeDisplayName(collegeConfig.collegeName)}</span>
-        <ChevronRight className="w-4 h-4 text-muted-foreground/40 hidden sm:inline" />
-        <span className="font-bold text-foreground">{tabLabels[activeTab] || activeTab}</span>
+      <div className="flex items-center gap-2 text-sm min-w-0">
+        <BrandLogo size={30} className="lg:hidden" />
+        <span className="text-muted-foreground font-medium hidden lg:inline">{collegeDisplayName(collegeConfig.collegeName)}</span>
+        <ChevronRight className="w-4 h-4 text-muted-foreground/40 hidden lg:inline" />
+        <span className="font-bold text-foreground truncate text-[15px] lg:text-sm">{pageTitle}</span>
       </div>
 
       {/* Actions */}
-      <div className="flex items-center gap-2">
-        {/* Search */}
-        <Link
-          to="/app/search"
-          id="topbar-search"
-          className={cn(
-            "flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-muted-foreground",
-            "border border-border bg-muted/40 hover:bg-muted transition-colors hidden md:flex"
-          )}
-        >
-          <Search className="w-4 h-4" />
-          <span>Search...</span>
-          <kbd className="ml-2 hidden sm:inline-flex h-5 select-none items-center gap-1 rounded border border-border bg-background px-1.5 text-xs font-mono text-muted-foreground">
-            ⌘K
-          </kbd>
-        </Link>
+      <div className="flex items-center gap-2 shrink-0">
+        <SyncStatus />
+
 
         {/* Excel Import */}
         {onOpenImport && currentUser?.role === "hod" && (
@@ -75,7 +68,7 @@ const TopBar = ({ onOpenImport }: TopBarProps) => {
             whileTap={{ scale: 0.97 }}
             onClick={onOpenImport}
             id="topbar-import"
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white shadow-md transition-all hover:shadow-lg"
+            className="hidden sm:flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white shadow-md transition-all hover:shadow-lg"
             style={{ background: "linear-gradient(135deg, hsl(142,72%,32%), hsl(158,64%,38%))" }}
           >
             <FileSpreadsheet className="w-4 h-4" />
@@ -86,7 +79,7 @@ const TopBar = ({ onOpenImport }: TopBarProps) => {
         {/* Dark Mode Toggle */}
         <button
           onClick={toggleDarkMode}
-          className="p-2 rounded-xl border border-border bg-card hover:bg-muted transition-colors"
+          className="hidden sm:inline-flex p-2 rounded-xl border border-border bg-card hover:bg-muted transition-colors"
           title="Toggle theme"
         >
           {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-muted-foreground" />}
