@@ -133,6 +133,27 @@ export const authAPI = {
         return response.data;
     },
 
+    /** Change the signed-in user's password. */
+    changePassword: async (currentPassword: string, newPassword: string) => {
+        const response = await api.post<unknown, ApiEnvelope<null>>('/auth/change-password', { currentPassword, newPassword });
+        return response;
+    },
+
+    /** HOD: list login accounts + the faculty default password. */
+    getAccounts: async () => {
+        const response = await api.get<unknown, ApiEnvelope<{
+            facultyDefaultPassword: string;
+            accounts: { id: string; name: string; email: string; role: 'hod' | 'faculty' | 'student'; facultyId?: string | null; studentId?: string | null }[];
+        }>>('/auth/accounts');
+        return response.data;
+    },
+
+    /** HOD: reset a faculty/student password to its default; returns the new password. */
+    resetPassword: async (email: string) => {
+        const response = await api.post<unknown, ApiEnvelope<{ password: string }>>('/auth/reset-password', { email });
+        return response.data;
+    },
+
     logout: () => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');

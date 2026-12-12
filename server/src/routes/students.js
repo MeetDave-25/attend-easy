@@ -1,4 +1,6 @@
 import express from 'express';
+import pool from '../config/database.js';
+import { ensureLogin } from '../lib/accounts.js';
 import { query } from '../config/database.js';
 
 const router = express.Router();
@@ -96,10 +98,17 @@ router.post('/', async (req, res) => {
             [name, rollNumber, year, semester || null, division || null, email]
         );
 
+        // Student login: email + roll number as the first password.
+        let login = 'skipped';
+        try {
+            login = await ensureLogin(pool, { email, name, role: 'student', studentId: result.rows[0].id, password: String(rollNumber) });
+        } catch (error) { console.error('Student login setup failed:', error.message); }
+
         res.status(201).json({
             success: true,
             data: result.rows[0],
-            message: 'Student created successfully'
+            login,
+            message: login === 'created' ? 'Student created. They can sign in with their email and roll number.' : 'Student created successfully'
         });
     } catch (error) {
         console.error('Error creating student:', error);

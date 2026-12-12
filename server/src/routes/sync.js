@@ -1,6 +1,7 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import pool from '../config/database.js';
+import { ensureFacultyLogins } from '../lib/accounts.js';
 
 const router = express.Router();
 
@@ -421,7 +422,13 @@ router.post('/', requireSyncUser, async (req, res) => {
         }
 
         await client.query('COMMIT');
-        res.json({ success: true, data: null });
+
+        // HOD saved the workspace: make sure every teacher can sign in (email + default password).
+        let logins = null;
+        if (req.user?.role === 'hod') {
+            try { logins = await ensureFacultyLogins(pool, faculty); } catch (error) { console.error('Faculty login setup failed:', error.message); }
+        }
+        res.json({ success: true, data: logins ? { logins } : null });
     } catch (error) {
         await client.query('ROLLBACK');
         console.error('Error during sync commit:', error);

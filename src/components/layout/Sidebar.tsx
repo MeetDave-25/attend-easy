@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Calendar, AlertTriangle, Download, Bell, LogOut, Menu, X, Zap,
-  PanelLeftClose, PanelLeftOpen, Check, FileSpreadsheet, Moon, Sun, BarChart3, UserCheck,
+  PanelLeftClose, PanelLeftOpen, Check, FileSpreadsheet, Moon, Sun, BarChart3, UserCheck, KeyRound,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ import { useSetupSteps } from "@/lib/setupSteps";
 import { toast } from "sonner";
 import { NavLink } from "../NavLink";
 import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
+import ChangePasswordDialog from "@/components/shared/ChangePasswordDialog";
 
 interface SidebarProps {
   onOpenImport?: () => void;
@@ -214,6 +215,11 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
             >
               {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+            <ChangePasswordDialog trigger={(open) => (
+              <button onClick={open} className="sidebar-icon-btn" title="Change password" aria-label="Change password">
+                <KeyRound className="w-4 h-4" />
+              </button>
+            )} />
             <button onClick={handleLogout} className="sidebar-icon-btn hover:!text-red-500" title="Log out" aria-label="Log out">
               <LogOut className="w-4 h-4" />
             </button>

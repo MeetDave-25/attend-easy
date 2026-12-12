@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Search, Plus, Edit2, Trash2, Mail, Briefcase, Filter, Users } from "lucide-react";
 import EmptyState from "@/components/shared/EmptyState";
+import FacultyLoginsPanel from "./FacultyLoginsPanel";
 import { toast } from "sonner";
 import { STATUS_COLORS } from "@/lib/utils";
 import FacultyForm from "./FacultyForm";
@@ -57,6 +58,8 @@ const FacultyManager = () => {
           <Plus className="w-4 h-4" /> Add Faculty
         </Button>
       </div>
+
+      <FacultyLoginsPanel />
 
       <div className="glass-card p-4 rounded-2xl flex flex-col sm:flex-row gap-4">
         <div className="relative flex-1">

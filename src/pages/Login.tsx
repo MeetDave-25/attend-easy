@@ -1,14 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BRAND, BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
 import { motion } from "framer-motion";
 import { useTimetableStore } from "@/store/timetableStore";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Calendar, User, Lock, ArrowRight, Activity, ShieldCheck, WifiOff, Info } from "lucide-react";
+import { Calendar, User, Lock, ArrowRight, Activity, ShieldCheck, WifiOff, Info, AlertCircle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
-import { authAPI } from "@/lib/api";
+import { authAPI, healthCheck } from "@/lib/api";
 
 // ── Local demo accounts (work without any backend) ────────────────────────────
 // These allow the app to be used fully offline / without a server.
@@ -31,12 +31,27 @@ const Login = () => {
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [showLocalHint, setShowLocalHint] = useState(false);
+  /** Message shown on the form (stays visible, unlike a toast). */
+  const [formError, setFormError] = useState<string | null>(null);
+  /** The free server sleeps when idle; wake it as soon as the page opens. */
+  const [server, setServer] = useState<"waking" | "ready" | "offline">("waking");
+  useEffect(() => {
+    let cancelled = false;
+    const started = Date.now();
+    const ping = async () => {
+      try { await healthCheck(); if (!cancelled) setServer("ready"); }
+      catch { if (!cancelled) { if (Date.now() - started < 75_000) window.setTimeout(ping, 4000); else setServer("offline"); } }
+    };
+    void ping();
+    return () => { cancelled = true; };
+  }, []);
   const { setCurrentUser, collegeConfig } = useTimetableStore();
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
+    setFormError(null);
 
     try {
       // 1. Try real backend first
@@ -68,15 +83,20 @@ const Login = () => {
           return;
         }
 
-        // Backend is down and email isn't a known local account
+        // Server not reachable (or still waking up)
         setShowLocalHint(true);
-        toast.error("Backend server is offline", {
-          description: "Use a local account below, or check your backend URL in .env",
-          duration: 7000,
-        });
+        setFormError("The server is not answering yet. On the free plan it can take up to a minute to wake up — please wait a moment and press Sign In again.");
+      } else if (status === 401) {
+        // Wrong email or password
+        const isDemoEmail = Boolean(LOCAL_ACCOUNTS[email.toLowerCase().trim()]);
+        if (isDemoEmail) {
+          setShowLocalHint(true);
+          setFormError("That is an offline demo address, not a college account. Use your college email, or open the offline demo below.");
+        } else {
+          setFormError("Wrong email or password. Teachers: use your college email and the password from the HOD. Students: your email and your roll number.");
+        }
       } else {
-        // Auth error (wrong password, user not found, etc.)
-        toast.error(backendError instanceof Error ? backendError.message : "Unable to sign in");
+        setFormError(backendError instanceof Error ? backendError.message : "Unable to sign in");
       }
     } finally {
       setIsLoading(false);
@@ -139,7 +159,7 @@ const Login = () => {
                 <Input 
                   id="email" 
                   type="email" 
-                  placeholder="admin@college.edu" 
+                  placeholder="your.email@college.edu" 
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="pl-9 h-12"
@@ -182,6 +202,17 @@ const Login = () => {
                 </>
               )}
             </Button>
+
+            {formError && (
+              <div role="alert" className="flex gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{formError}</span>
+              </div>
+            )}
+            <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+              {server === "waking" && <><Loader2 className="h-3 w-3 animate-spin" /> Connecting to the college server…</>}
+              {server === "ready" && <><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Server ready</>}
+              {server === "offline" && <><span className="h-1.5 w-1.5 rounded-full bg-red-500" /> Server not reachable — you can still use the offline demo</>}
+            </p>
           </form>
 
           {/* ── Offline / Local mode panel ── */}
@@ -192,7 +223,7 @@ const Login = () => {
               className="w-full flex items-center justify-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors"
             >
               <WifiOff className="w-3.5 h-3.5" />
-              No backend / working offline? Use a local account
+              No internet or just exploring? Open the offline demo
             </button>
 
             {showLocalHint && (
@@ -205,8 +236,8 @@ const Login = () => {
                   <div className="flex items-start gap-2 text-xs text-blue-600 dark:text-blue-400">
                     <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     <span>
-                      Local accounts work without any backend server. All your timetable data
-                      is saved in your browser's storage.
+                      Demo mode needs no account. Everything you do stays only in this browser
+                      and is not shared with the college.
                     </span>
                   </div>
                   <div className="grid grid-cols-1 gap-1.5 mt-2">
@@ -214,22 +245,20 @@ const Login = () => {
                       { email: "admin@college.edu", role: "HOD / Admin" as const, color: "blue" },
                       { email: "faculty@college.edu", role: "Faculty" as const, color: "purple" },
                       { email: "student@college.edu", role: "Student" as const, color: "green" },
-                    ].map(({ email: qEmail, role, color }) => (
+                    ].map(({ email: qEmail, role }) => (
                       <button
                         key={qEmail}
                         type="button"
                         onClick={() => handleQuickLogin(qEmail, role === "HOD / Admin" ? "hod" : role.toLowerCase() as any)}
-                        className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs border transition-all hover:scale-[1.01] active:scale-[0.99] bg-background border-border hover:border-${color}-500/40`}
+                        className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs border transition-all hover:scale-[1.01] active:scale-[0.99] bg-background border-border hover:border-primary/40`}
                       >
-                        <span className="font-mono text-muted-foreground">{qEmail}</span>
-                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium bg-${color}-500/10 text-${color}-600 dark:text-${color}-400`}>
-                          {role}
-                        </span>
+                        <span className="font-medium">Open demo as {role}</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                       </button>
                     ))}
                   </div>
                   <p className="text-xs text-muted-foreground text-center mt-1">
-                    Click an account to open the app in offline mode
+                    For real use, sign in above with your college account.
                   </p>
                 </div>
               </motion.div>

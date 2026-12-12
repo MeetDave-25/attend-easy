@@ -17,6 +17,8 @@ import { notificationsForUser } from "@/lib/notifications";
 import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
 import { dateOfWeekdayThisWeek, lectureStateOn } from "@/lib/dailyStatus";
 import { NotificationPermissionButton } from "@/lib/liveNotifications";
+import ChangePasswordDialog from "@/components/shared/ChangePasswordDialog";
+import { KeyRound } from "lucide-react";
 
 type View = "home" | "schedule" | "notifications";
 
@@ -253,8 +255,13 @@ const StudentPortal = () => {
         </div>
       </motion.div>
 
-      {/* Logout Button */}
-      <div className="pt-4 border-t border-border">
+      {/* Account buttons */}
+      <div className="pt-4 border-t border-border space-y-2">
+        <ChangePasswordDialog trigger={(open) => (
+          <Button onClick={open} variant="ghost" className="w-full">
+            <KeyRound className="w-4 h-4 mr-2" /> Change password
+          </Button>
+        )} />
         <Button
           onClick={() => {
             setCurrentUser(null);
