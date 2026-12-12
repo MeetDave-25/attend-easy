@@ -10,6 +10,7 @@ import { formatTime, timeToMinutes } from "@/lib/utils";
 import EmptyState from "@/components/shared/EmptyState";
 import { TimetableEntry } from "@/types";
 import { facultyAttendanceOn, isoDate } from "@/lib/dailyStatus";
+import { facultyAvailableAt } from "@/lib/facultyAvailability";
 
 const weekdayOf = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString("en-US", { weekday: "long" });
 const prettyDate = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
@@ -49,6 +50,8 @@ const LeaveSubstitutes = () => {
     }));
     return faculty
       .filter(f => f.status === "active" && f.id !== entry.facultyId && !onLeave.has(f.id) && !busyBySub.has(f.id))
+      // Only teachers who are in college that day and at that time (their days + time in / out).
+      .filter(f => facultyAvailableAt(f, { id: entry.timeSlotId, day: entry.day, startTime: entry.startTime, endTime: entry.endTime }))
       .filter(f => !timetableEntries.some(t =>
         (t.replacementFacultyId || t.facultyId) === f.id && t.day === entry.day &&
         timeToMinutes(t.startTime) < e && s < timeToMinutes(t.endTime)))

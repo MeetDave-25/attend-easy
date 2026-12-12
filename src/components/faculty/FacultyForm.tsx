@@ -23,7 +23,8 @@ interface FacultyFormProps {
 }
 
 const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => {
-  const { addFaculty, updateFaculty, subjects, timeSlots } = useTimetableStore();
+  const { addFaculty, updateFaculty, subjects, timeSlots, collegeConfig } = useTimetableStore();
+  const collegeDays = collegeConfig.workingDays?.length ? collegeConfig.workingDays : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   
   const { register, handleSubmit, formState: { errors }, setValue, watch } = useForm<Faculty>({
     defaultValues: initialData || {
@@ -38,8 +39,26 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
       dailyLoad: 4,
       type: "permanent",
       status: "active",
+      availableDays: [],
+      timeIn: "",
+      timeOut: "",
+      preferredFrom: "",
+      preferredTo: "",
     },
   });
+  const availableDays = watch("availableDays") || [];
+  const timeIn = watch("timeIn") || "";
+  const timeOut = watch("timeOut") || "";
+  const preferredFrom = watch("preferredFrom") || "";
+  const preferredTo = watch("preferredTo") || "";
+  /** Empty list = every working day; the chips show that as all selected. */
+  const dayOn = (d: string) => availableDays.length === 0 || availableDays.includes(d);
+  const toggleDay = (d: string) => {
+    const current = availableDays.length === 0 ? [...collegeDays] : [...availableDays];
+    const next = current.includes(d) ? current.filter(x => x !== d) : [...current, d];
+    if (next.length === 0) { toast.error("A teacher needs at least one day"); return; }
+    setValue("availableDays", next.length === collegeDays.length && collegeDays.every(x => next.includes(x)) ? [] : collegeDays.filter(x => next.includes(x)));
+  };
 
   const department = watch("department");
   const designation = watch("designation");
@@ -48,6 +67,15 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
   const subjectIds = watch("subjectIds");
 
   const onSubmit = (data: Faculty) => {
+    if (data.timeIn && data.timeOut && data.timeIn >= data.timeOut) return toast.error("Time out must be after time in");
+    if (data.preferredFrom && data.preferredTo && data.preferredFrom >= data.preferredTo) return toast.error("Preferred hours: 'to' must be after 'from'");
+    // Store empty strings as "no limit".
+    data = {
+      ...data,
+      timeIn: data.timeIn || undefined, timeOut: data.timeOut || undefined,
+      preferredFrom: data.type === "visiting" ? (data.preferredFrom || undefined) : undefined,
+      preferredTo: data.type === "visiting" ? (data.preferredTo || undefined) : undefined,
+    };
     if (initialData) {
       updateFaculty(initialData.id, data);
       toast.success("Faculty updated successfully");
@@ -186,6 +214,52 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
             </SelectContent>
           </Select>
         </div>
+      </div>
+
+      {/* Days & hours */}
+      <div className="space-y-4 pt-4 border-t border-border">
+        <div>
+          <Label className="text-base">Days &amp; hours in college</Label>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            The generator only gives lectures on these days, between time in and time out. Leave the times empty for the whole college day.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Days in college">
+          {collegeDays.map(d => (
+            <button key={d} type="button" onClick={() => toggleDay(d)} aria-pressed={dayOn(d)}
+              className={`min-w-[52px] rounded-xl border px-3 py-2 text-sm font-semibold transition-colors ${dayOn(d) ? "bg-primary text-primary-foreground border-primary" : "bg-background text-muted-foreground border-border hover:bg-muted"}`}>
+              {d.slice(0, 3)}
+            </button>
+          ))}
+          {availableDays.length > 0 && (
+            <button type="button" onClick={() => setValue("availableDays", [])} className="text-xs font-semibold text-primary underline-offset-2 hover:underline px-1">All days</button>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-3 max-w-md">
+          <div className="space-y-1.5">
+            <Label htmlFor="timeIn">Time in</Label>
+            <Input id="timeIn" type="time" {...register("timeIn")} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="timeOut">Time out</Label>
+            <Input id="timeOut" type="time" {...register("timeOut")} />
+          </div>
+        </div>
+        {facultyType === "visiting" && (
+          <div className="rounded-xl border border-violet-200 dark:border-violet-900 bg-violet-50/60 dark:bg-violet-950/20 p-3 space-y-2">
+            <Label>Preferred teaching hours <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <div className="grid grid-cols-2 gap-3 max-w-md">
+              <div className="space-y-1.5"><Label htmlFor="preferredFrom" className="text-xs">From</Label><Input id="preferredFrom" type="time" {...register("preferredFrom")} /></div>
+              <div className="space-y-1.5"><Label htmlFor="preferredTo" className="text-xs">To</Label><Input id="preferredTo" type="time" {...register("preferredTo")} /></div>
+            </div>
+            <p className="text-xs text-muted-foreground">Lectures are placed in these hours first; if that's not possible, anywhere between time in and time out.</p>
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">
+          {availableDays.length === 0 ? "Every working day" : `${availableDays.length} day${availableDays.length === 1 ? "" : "s"} a week`}
+          {timeIn || timeOut ? ` · ${timeIn || "college start"} to ${timeOut || "college end"}` : " · whole college day"}
+          {facultyType === "visiting" && (preferredFrom || preferredTo) ? ` · prefers ${preferredFrom || "start"}–${preferredTo || "end"}` : ""}
+        </p>
       </div>
 
       <div className="space-y-3 pt-4 border-t border-border">

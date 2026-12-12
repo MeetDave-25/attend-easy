@@ -32,6 +32,7 @@ import {
 } from '@/types';
 import { generateId, timeToMinutes } from './utils';
 import { solveCore, type CoreLecture, type CoreProblem, type CoreProgress } from './engine/core';
+import { facultyAvailableAt, facultyPrefersSlot } from './facultyAvailability';
 
 // ============================================================
 // Types
@@ -486,7 +487,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
     const hard = getFacultyHardWeeklyLimit(f);
     const free = workingDays.reduce((sum, d) =>
       sum + (isFacultyOnLeave(f.id, d, leaveEntries) ? 0 :
-        Math.min((slotsByDay[d] || []).filter(s => !f.unavailableSlots?.includes(s.id)).length, getFacultyDailyLimit(f, config))), 0);
+        Math.min((slotsByDay[d] || []).filter(s => facultyAvailableAt(f, s)).length, getFacultyDailyLimit(f, config))), 0);
     const problems: string[] = [];
     const fixes: string[] = [];
     if (need > hard) {
@@ -503,6 +504,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
       problems.push(`they only have ${free} usable periods in the week (lecture periods × daily limit ${getFacultyDailyLimit(f, config)}, minus leave/unavailable)`);
       fixes.push(`Add lecture periods per day or raise ${f.name}'s daily limit (use "Fix automatically" in Capacity Check)`);
       if (f.unavailableSlots?.length) fixes.push(`Remove some of ${f.name}'s ${f.unavailableSlots.length} unavailable slot(s)`);
+      if (f.availableDays?.length || f.timeIn || f.timeOut) fixes.push(`Give ${f.name} more days or a wider time in / time out (Faculty page)`);
     }
     if (problems.length > 0) {
       fixes.push('Or give one of their subjects to another faculty');
@@ -543,7 +545,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
     return leaveCache.get(k)!;
   };
   const facultyStaticOk = (f: Faculty, slot: TimeSlot) =>
-    !onLeave(f.id, slot.day) && !(f.unavailableSlots?.includes(slot.id));
+    !onLeave(f.id, slot.day) && facultyAvailableAt(f, slot);
 
   const facultyCapsOk = (f: Faculty, day: string) =>
     occ.facultyDayCount(f.id, day) < getFacultyDailyLimit(f, config) &&
@@ -665,7 +667,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
   const facPreferred = new Uint8Array(nFac * P);
   facList.forEach((f, fi) => periods.forEach((slot, p) => {
     facAllowed[fi * P + p] = facultyStaticOk(f, slot) ? 1 : 0;
-    facPreferred[fi * P + p] = f.preferredSlots?.includes(slot.id) ? 1 : 0;
+    facPreferred[fi * P + p] = facultyPrefersSlot(f, slot) ? 1 : 0;
   }));
   const grpAllowed = new Uint8Array(nGroup * P);
   groupList.forEach((g, gi) => periods.forEach((slot, p) => { grpAllowed[gi * P + p] = groupSlotOk(g, slot) ? 1 : 0; }));

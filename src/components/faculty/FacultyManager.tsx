@@ -4,12 +4,13 @@ import { Faculty } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, Edit2, Trash2, Mail, Briefcase, Filter, Users } from "lucide-react";
+import { Search, Plus, Edit2, Trash2, Mail, Briefcase, Filter, Users, Clock } from "lucide-react";
 import EmptyState from "@/components/shared/EmptyState";
 import FacultyLoginsPanel from "./FacultyLoginsPanel";
 import { toast } from "sonner";
 import { STATUS_COLORS } from "@/lib/utils";
 import FacultyForm from "./FacultyForm";
+import { describeAvailability } from "@/lib/facultyAvailability";
 import {
   Dialog,
   DialogContent,
@@ -18,7 +19,7 @@ import {
 } from "@/components/ui/dialog";
 
 const FacultyManager = () => {
-  const { faculty, deleteFaculty } = useTimetableStore();
+  const { faculty, deleteFaculty, collegeConfig } = useTimetableStore();
   const [searchTerm, setSearchTerm] = useState("");
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingFaculty, setEditingFaculty] = useState<Faculty | undefined>();
@@ -89,12 +90,15 @@ const FacultyManager = () => {
                 </div>
                 <div>
                   <h3 className="font-semibold text-foreground text-lg">{f.name}</h3>
-                  <Badge variant="outline" className={STATUS_COLORS[f.status] || ''}>
-                    {f.status.replace('-', ' ')}
-                  </Badge>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge variant="outline" className={STATUS_COLORS[f.status] || ''}>
+                      {f.status.replace('-', ' ')}
+                    </Badge>
+                    {f.type === 'visiting' && <Badge variant="outline" className="border-violet-300 text-violet-700 dark:text-violet-300">visiting</Badge>}
+                  </div>
                 </div>
               </div>
-              <div className="flex opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="flex lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
                 <Button variant="ghost" size="icon" onClick={() => handleEdit(f)} className="h-8 w-8 text-blue-500 hover:text-blue-600 hover:bg-blue-50">
                   <Edit2 className="w-4 h-4" />
                 </Button>
@@ -112,6 +116,15 @@ const FacultyManager = () => {
               <div className="flex items-center gap-2">
                 <Mail className="w-4 h-4" />
                 <span className="truncate">{f.email}</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <Clock className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>
+                  {describeAvailability(f, collegeConfig.workingDays) || "All working days · whole day"}
+                  {f.type === 'visiting' && (f.preferredFrom || f.preferredTo) && (
+                    <span className="block text-xs text-violet-700 dark:text-violet-300">Prefers {f.preferredFrom || "start"}–{f.preferredTo || "end"}</span>
+                  )}
+                </span>
               </div>
             </div>
 

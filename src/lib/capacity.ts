@@ -10,6 +10,7 @@ import {
   isLabRoom, isPracticalSubject,
 } from './scheduler';
 import { generateId, timeToMinutes } from './utils';
+import { facultyAvailableAt } from './facultyAvailability';
 
 export interface DivisionLoad {
   key: string;
@@ -158,8 +159,8 @@ export function analyzeCapacity(input: {
     days.reduce((sum, d) => {
       if (isFacultyOnLeave(f.id, d, leaveEntries)) return sum;
       const free = slotsPerDay !== undefined
-        ? slotsPerDay - perDay[d].filter(s => f.unavailableSlots?.includes(s.id)).length
-        : perDay[d].filter(s => !f.unavailableSlots?.includes(s.id)).length;
+        ? slotsPerDay - perDay[d].filter(s => !facultyAvailableAt(f, s)).length
+        : perDay[d].filter(s => facultyAvailableAt(f, s)).length;
       return sum + Math.min(Math.max(free, 0), dailyLimit);
     }, 0);
 

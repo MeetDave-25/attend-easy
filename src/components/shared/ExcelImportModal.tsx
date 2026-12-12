@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import type { ImportMode } from "@/store/uiStore";
+import { parseDays, parseTime } from "@/lib/facultyAvailability";
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -49,6 +50,15 @@ const readCell = (row: Record<string, ExcelCell>, aliases: string[], fallback = 
   return fallback;
 };
 
+/** Raw cell value (keeps Excel time numbers like 0.375 for parseTime). */
+const rawCell = (row: Record<string, ExcelCell>, aliases: string[]) => {
+  for (const alias of aliases) {
+    const value = row[normalizeHeader(alias)];
+    if (value !== undefined && value !== null && String(value).trim() !== "") return value;
+  }
+  return undefined;
+};
+
 const readNumber = (row: Record<string, ExcelCell>, aliases: string[], fallback: number) => {
   const value = Number(readCell(row, aliases));
   return Number.isFinite(value) ? value : fallback;
@@ -75,7 +85,7 @@ const normalizeSubjectType = (value: string): Subject["type"] => {
 
 const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, string>[] }> = {
   faculty: {
-    headers: ["Name", "Email", "Phone", "Department", "Designation", "Type (permanent/visiting)", "Weekly Load", "Daily Load", "Status"],
+    headers: ["Name", "Email", "Phone", "Department", "Designation", "Type (permanent/visiting)", "Weekly Load", "Daily Load", "Days", "Time In", "Time Out", "Preferred From", "Preferred To", "Status"],
     sample: [
       {
         Name: "Dr. Ramesh Kumar",
@@ -86,6 +96,11 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
         "Type (permanent/visiting)": "permanent",
         "Weekly Load": "18",
         "Daily Load": "4",
+        Days: "Mon-Sat",
+        "Time In": "09:00",
+        "Time Out": "16:00",
+        "Preferred From": "",
+        "Preferred To": "",
         Status: "active",
       },
       {
@@ -97,6 +112,11 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
         "Type (permanent/visiting)": "visiting",
         "Weekly Load": "16",
         "Daily Load": "4",
+        Days: "Mon, Wed, Fri",
+        "Time In": "10:00",
+        "Time Out": "14:00",
+        "Preferred From": "11:00",
+        "Preferred To": "13:00",
         Status: "active",
       },
     ],
@@ -280,6 +300,11 @@ const ExcelImportModal = ({ isOpen, onClose, initialMode }: ImportModalProps) =>
             weeklyLoad: readNumber(r, ["Weekly Load", "Weekly Lectures", "Max Lectures Per Week"], 18),
             dailyLoad: readNumber(r, ["Daily Load", "Daily Lectures", "Max Lectures Per Day"], 4),
             type: /visit/i.test(readCell(r, ["Type (permanent/visiting)", "Type", "Faculty Type"])) ? "visiting" : "permanent",
+            availableDays: parseDays(rawCell(r, ["Days", "Available Days", "Working Days"])) || [],
+            timeIn: parseTime(rawCell(r, ["Time In", "In Time", "Timein"])),
+            timeOut: parseTime(rawCell(r, ["Time Out", "Out Time", "Timeout"])),
+            preferredFrom: parseTime(rawCell(r, ["Preferred From", "Preferred Start", "Preferred Hours From"])),
+            preferredTo: parseTime(rawCell(r, ["Preferred To", "Preferred End", "Preferred Hours To"])),
             status: normalizeStatus(readCell(r, ["Status"]), ["active", "inactive", "on-leave"], "active") as Faculty["status"],
           };
         });

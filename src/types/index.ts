@@ -51,6 +51,14 @@ export interface Faculty {
   dailyLoad: number;
   monthlyLoad?: number;
   type?: 'permanent' | 'visiting';
+  /** Days the teacher comes to college (empty = every working day). */
+  availableDays?: string[];
+  /** Time in / time out, "HH:mm" (empty = whole college day). Hard limits. */
+  timeIn?: string;
+  timeOut?: string;
+  /** Preferred teaching hours, "HH:mm" (mainly visiting faculty). Soft preference. */
+  preferredFrom?: string;
+  preferredTo?: string;
   status: 'active' | 'inactive' | 'on-leave';
   avatar?: string;
   phone?: string;
