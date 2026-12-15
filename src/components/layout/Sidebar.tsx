@@ -228,10 +228,13 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
                 <KeyRound className="w-4 h-4" />
               </button>
             )} />
-            <button onClick={handleLogout} className="sidebar-icon-btn hover:!text-red-500" title="Log out" aria-label="Log out">
+            <button onClick={handleLogout} className="sidebar-icon-btn hover:!text-red-500 hidden lg:grid" title="Log out" aria-label="Log out">
               <LogOut className="w-4 h-4" />
             </button>
           </div>
+          <button onClick={handleLogout} className="lg:hidden w-full flex items-center justify-center gap-2 rounded-xl border border-red-200 dark:border-red-900 py-2.5 text-sm font-semibold text-red-600 dark:text-red-400">
+            <LogOut className="w-4 h-4" /> Log out
+          </button>
         </div>
       </motion.aside>
     </>

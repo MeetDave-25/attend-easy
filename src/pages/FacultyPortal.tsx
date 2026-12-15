@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Bell, CalendarDays, CalendarX2, Clock3, LogOut, UserCheck, CalendarRange, XCircle, CheckCircle2, UserRound, Send, MessageSquarePlus, Download, CalendarPlus, Printer, BookOpen } from "lucide-react";
+import { Bell, CalendarDays, CalendarX2, Clock3, LogOut, UserCheck, CalendarRange, XCircle, CheckCircle2, UserRound, Send, MessageSquarePlus, Download, CalendarPlus, Printer, BookOpen, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
 import { cn, formatTime } from "@/lib/utils";
 import { LeaveType, Request, RequestStatus, TimetableEntry } from "@/types";
 import { Textarea } from "@/components/ui/textarea";
+import ChangePasswordDialog from "@/components/shared/ChangePasswordDialog";
 import { LEAVE_TYPES, LeaveApplication, REQUEST_TYPES, groupLeave, leaveTypeLabel, prettyDay, prettyRange, requestTypeLabel } from "@/lib/leave";
 import { describeAvailability } from "@/lib/facultyAvailability";
 import { downloadIcs, printWeek } from "@/lib/myTimetableExport";
@@ -506,6 +507,16 @@ const FacultyPortal = () => {
                     })}
                   </ul>
                 )}
+              </section>
+
+              <section className="bg-card p-5 space-y-2 lg:col-span-2">
+                <h2 className="font-bold mb-1">Account</h2>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <ChangePasswordDialog trigger={(open) => (
+                    <Button variant="outline" onClick={open} className="gap-2"><KeyRound className="h-4 w-4" /> Change password</Button>
+                  )} />
+                  <Button variant="outline" onClick={() => { setCurrentUser(null); authAPI.logout(); }} className="gap-2 text-red-600 border-red-200 dark:border-red-900"><LogOut className="h-4 w-4" /> Log out</Button>
+                </div>
               </section>
             </div>
           )}

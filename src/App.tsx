@@ -56,7 +56,9 @@ const App = () => {
     if (!currentUserId) return;
     const setSync = useUiStore.getState().setSyncStatus;
     // Offline demo accounts have no server session — everything stays in this browser.
-    if (currentUserId.startsWith("local-")) { setSync("demo", "Demo mode — changes stay on this device"); return; }
+    // Old offline-demo sessions (no server account) are no longer supported: sign them out so
+    // everyone uses a real account and sees the same shared college data.
+    if (currentUserId.startsWith("local-")) { useTimetableStore.getState().setCurrentUser(null); return; }
 
     const role = useTimetableStore.getState().currentUser?.role;
     const myFacultyId = () => useTimetableStore.getState().currentUser?.facultyId;
