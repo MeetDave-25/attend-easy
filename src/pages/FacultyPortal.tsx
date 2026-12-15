@@ -466,9 +466,9 @@ const FacultyPortal = () => {
                 <h2 className="font-bold flex items-center gap-2"><Download className="h-5 w-5 text-primary" /> My timetable</h2>
                 <p className="text-sm text-muted-foreground">Add every lecture to your phone calendar (with a 10-minute reminder), or print it.</p>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <Button onClick={() => { if (!exportLectures.length) return toast.info("No lectures yet"); downloadIcs(exportLectures, me.name, collegeDisplayName(collegeConfig.collegeName)); toast.success("Calendar file downloaded — open it to add your lectures"); }} className="gap-2"><CalendarPlus className="h-4 w-4" /> Add to phone calendar</Button>
-                  <Button variant="outline" onClick={() => {
-                    const ok = printWeek(collegeConfig.workingDays.map(day => ({ day, lectures: exportLectures.filter(l => l.entry.day === day) })), me.name, collegeDisplayName(collegeConfig.collegeName));
+                  <Button onClick={() => { if (!exportLectures.length) return toast.info("No lectures yet"); void downloadIcs(exportLectures, me.name, collegeDisplayName(collegeConfig.collegeName)).then(() => toast.success("Open the calendar file to add your lectures")); }} className="gap-2"><CalendarPlus className="h-4 w-4" /> Add to phone calendar</Button>
+                  <Button variant="outline" onClick={async () => {
+                    const ok = await printWeek(collegeConfig.workingDays.map(day => ({ day, lectures: exportLectures.filter(l => l.entry.day === day) })), me.name, collegeDisplayName(collegeConfig.collegeName));
                     if (!ok) toast.error("Allow pop-ups to print");
                   }} className="gap-2"><Printer className="h-4 w-4" /> Print / PDF</Button>
                 </div>

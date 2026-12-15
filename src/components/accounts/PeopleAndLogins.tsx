@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { authAPI, studentsAPI } from "@/lib/api";
 import { useTimetableStore } from "@/store/timetableStore";
 import FacultyLoginsPanel from "@/components/faculty/FacultyLoginsPanel";
+import { saveWorkbook } from "@/lib/fileSave";
 
 type Account = { id: string; name: string; email: string; role: "hod" | "faculty" | "student"; studentId?: string | null };
 type StudentRow = { id: string; name: string; roll_number: string; email: string; year: number; semester?: number | null; division?: string | null; batch?: string | null };
@@ -95,7 +96,7 @@ const PeopleAndLogins = () => {
       { Name: "Aarav Shah", "Roll Number": "24BCA002", Email: "aarav.shah@ljcca.edu", Year: 2, Semester: 3, Division: "A", Batch: "B2" },
     ]);
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Students");
-    XLSX.writeFile(wb, "students-template.xlsx");
+    void saveWorkbook(wb, "students-template.xlsx");
   };
 
   const readFile = async (file: File) => {

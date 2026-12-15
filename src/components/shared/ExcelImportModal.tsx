@@ -13,6 +13,7 @@ import {
 
 import type { ImportMode } from "@/store/uiStore";
 import { parseDays, parseTime } from "@/lib/facultyAvailability";
+import { saveWorkbook } from "@/lib/fileSave";
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -216,7 +217,7 @@ const ExcelImportModal = ({ isOpen, onClose, initialMode }: ImportModalProps) =>
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(TEMPLATES[mode].sample);
     XLSX.utils.book_append_sheet(wb, ws, mode);
-    XLSX.writeFile(wb, `${mode}_template.xlsx`);
+    void saveWorkbook(wb, `${mode}_template.xlsx`);
     toast.success(`${mode} template downloaded`);
   };
 

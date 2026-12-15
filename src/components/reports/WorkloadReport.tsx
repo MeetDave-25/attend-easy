@@ -5,6 +5,7 @@ import { useTimetableStore } from "@/store/timetableStore";
 import { Button } from "@/components/ui/button";
 import EmptyState from "@/components/shared/EmptyState";
 import { cn } from "@/lib/utils";
+import { saveFile } from "@/lib/fileSave";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -117,12 +118,7 @@ const WorkloadReport = () => {
       r.subjects.map(s => `${s.name} (${s.count})`).join("; "),
     ]);
     const csv = [header, ...lines].map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `lecture-report-${period === "week" ? "week" : month}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    void saveFile(`lecture-report-${period === "week" ? "week" : month}.csv`, "\uFEFF" + csv, "text/csv;charset=utf-8");
   };
 
   if (timetableEntries.length === 0) {

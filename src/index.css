@@ -854,3 +854,9 @@ img, svg, video { max-width: 100%; }
 @media (max-width: 1023px) {
   [data-sonner-toaster][data-y-position="bottom"] { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
 }
+
+/* ── Installed Android app ────────────────────────────────────────────────── */
+/* No text selection / long-press callouts on UI chrome, no overscroll glow on the page. */
+.native-app body { overscroll-behavior-y: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.native-app input, .native-app textarea, .native-app [contenteditable="true"] { -webkit-user-select: text; user-select: text; }
+.native-app * { -webkit-tap-highlight-color: transparent; }

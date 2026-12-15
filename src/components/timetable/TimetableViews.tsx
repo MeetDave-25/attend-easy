@@ -8,6 +8,7 @@ import CollegeDailyTimetable from "./CollegeDailyTimetable";
 import { downloadTimetableCsv } from "@/lib/timetableExport";
 import { DndProvider } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
+import { printPage } from "@/lib/fileSave";
 
 const TimetableViews = () => {
   const {
@@ -107,7 +108,7 @@ const TimetableViews = () => {
           <Button onClick={() => downloadTimetableCsv(timetableEntries, subjects, faculty, classrooms, semesters)} variant="outline" className="gap-2">
             <Download className="w-4 h-4" /> Download CSV
           </Button>
-          <Button onClick={() => window.print()} variant="outline" className="gap-2">
+          <Button onClick={() => void printPage("timetable")} variant="outline" className="gap-2">
             <Printer className="w-4 h-4" /> Print / PDF
           </Button>
         </div>

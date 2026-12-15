@@ -1,4 +1,5 @@
 import { Classroom, Faculty, Semester, Subject, TimetableEntry } from '@/types';
+import { saveFile } from './fileSave';
 
 const escapeCsv = (value: string | number) => {
   const text = String(value ?? '');
@@ -35,12 +36,5 @@ export function downloadTimetableCsv(
     ...rows,
   ].map(row => row.map(escapeCsv).join(',')).join('\r\n');
 
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  void saveFile(filename, '\uFEFF' + csv, 'text/csv;charset=utf-8');
 }

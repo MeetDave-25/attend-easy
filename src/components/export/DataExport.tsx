@@ -13,6 +13,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Subject, Student, TestMark } from "@/types";
 import { cn } from "@/lib/utils";
+import { saveFile } from "@/lib/fileSave";
 
 interface DataExportProps {
   subjects: Subject[];
@@ -66,11 +67,7 @@ const DataExport = ({ subjects, students, marks, attendanceData }: DataExportPro
       ),
     ].join("\n");
 
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `${filename}.csv`;
-    link.click();
+    void saveFile(`${filename}.csv`, "\uFEFF" + csvContent, "text/csv;charset=utf-8");
   };
 
   const handleExport = async () => {

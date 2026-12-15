@@ -2,6 +2,7 @@ import { Download, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTimetableStore } from "@/store/timetableStore";
 import { downloadTimetableCsv } from "@/lib/timetableExport";
+import { printPage } from "@/lib/fileSave";
 
 const TimetableDownload = () => {
   const { timetableEntries, subjects, faculty, classrooms, semesters, conflicts } = useTimetableStore();
@@ -39,7 +40,7 @@ const TimetableDownload = () => {
           <Button variant="gradient" onClick={downloadCsv} className="gap-2">
             <Download className="w-4 h-4" /> Download CSV / Excel
           </Button>
-          <Button variant="outline" onClick={() => window.print()} className="gap-2">
+          <Button variant="outline" onClick={() => void printPage("timetable")} className="gap-2">
             <FileText className="w-4 h-4" /> Print / Save PDF
           </Button>
         </div>
