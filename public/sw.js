@@ -1,6 +1,6 @@
 /* LJCCA Smart Timetable — service worker: offline app shell + notifications. */
-const CACHE_NAME = 'ljcca-shell-v4';
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png', '/ljcca-logo.png', '/icon-192.png'];
+const CACHE_NAME = 'ljcca-shell-v5';
+const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png', '/ljcca-logo.png', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png'];
 const IS_DEV = ['localhost', '127.0.0.1'].includes(self.location.hostname);
 
 self.addEventListener('install', (event) => {

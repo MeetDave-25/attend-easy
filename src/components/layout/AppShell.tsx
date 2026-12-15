@@ -26,6 +26,7 @@ import WorkloadReport from "../reports/WorkloadReport";
 import BottomNav from "./BottomNav";
 import LeaveSubstitutes from "../leave/LeaveSubstitutes";
 import PeopleAndLogins from "../accounts/PeopleAndLogins";
+import { InstallBanner } from "@/components/shared/InstallApp";
 
 const Placeholder = ({ title, desc }: { title: string; desc: string }) => (
   <div className="flex flex-col items-center justify-center h-[60vh] text-center p-8 bg-card rounded-3xl border border-border shadow-sm">
@@ -57,7 +58,7 @@ const AppShell = () => {
   }, [isDarkMode]);
 
   return (
-    <div className="app-shell min-h-screen bg-background text-foreground flex flex-col lg:flex-row transition-colors duration-300 relative overflow-hidden">
+    <div className="app-shell min-h-screen bg-background text-foreground flex flex-col lg:flex-row transition-colors duration-300 relative [overflow-x:clip]">
       <div className="app-grid fixed inset-0 z-0 pointer-events-none" />
 
       {/* Excel Import Modal */}
@@ -72,8 +73,9 @@ const AppShell = () => {
       <div className="app-main flex-1 flex flex-col min-w-0 lg:ml-[288px] relative z-10">
         <TopBar onOpenImport={() => openImport()} />
 
-        <main className="app-main-content flex-1 overflow-x-hidden overflow-y-auto px-3 pt-3 sm:px-4 md:p-6 lg:p-8">
+        <main className="app-main-content flex-1 [overflow-x:clip] lg:overflow-y-auto px-3 pt-3 sm:px-4 md:p-6 lg:p-8">
           <div className="max-w-[1400px] mx-auto lg:pb-20">
+            <InstallBanner />
             <ErrorBoundary>
               <AnimatePresence mode="wait">
                 <motion.div

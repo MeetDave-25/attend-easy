@@ -9,6 +9,7 @@ import { Calendar, User, Lock, ArrowRight, Activity, ShieldCheck, WifiOff, Info,
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { authAPI, healthCheck } from "@/lib/api";
+import { InstallAppButton } from "@/components/shared/InstallApp";
 
 // ── Local demo accounts (work without any backend) ────────────────────────────
 // These allow the app to be used fully offline / without a server.
@@ -214,6 +215,9 @@ const Login = () => {
               {server === "offline" && <><span className="h-1.5 w-1.5 rounded-full bg-red-500" /> Server not reachable — you can still use the offline demo</>}
             </p>
           </form>
+
+          {/* ── Install as an app (PWA) ── */}
+          <InstallAppButton className="w-full" label="Install the app on this phone" />
 
           {/* ── Offline / Local mode panel ── */}
           <div className="border-t border-border pt-5 space-y-3">

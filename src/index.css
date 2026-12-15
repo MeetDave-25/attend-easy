@@ -705,16 +705,18 @@
    Calm, low-glare surfaces for long viewing; 3D cards; no horizontal scroll.
    (Placed last so it overrides the older workspace styles above.)
    ═══════════════════════════════════════════════════════════════════════════ */
-html, body { max-width: 100%; overflow-x: hidden; }
+/* clip (not hidden): stops sideways scroll without turning html/body into scroll boxes,
+   which blocks page scrolling on some phones and breaks the sticky top bar. */
+html, body { max-width: 100%; overflow-x: clip; }
 body { background: hsl(var(--background)); color: hsl(var(--foreground)); line-height: 1.5; }
-#root { min-height: 100vh; overflow-x: hidden; }
+#root { min-height: 100vh; overflow-x: clip; }
 img, svg, video { max-width: 100%; }
 
 /* Workspace background: soft cool paper with a faint navy wash at the top */
 .app-shell { background: radial-gradient(1200px 380px at 70% -120px, hsl(252 62% 32% / 0.07), transparent 70%), hsl(var(--background)) !important; }
 .dark .app-shell { background: radial-gradient(1200px 380px at 70% -120px, hsl(252 62% 50% / 0.12), transparent 70%), hsl(var(--background)) !important; }
 .app-grid { display: none; }
-.app-shell main { overflow-x: hidden; }
+.app-shell main { overflow-x: clip; }
 
 /* 3D cards everywhere */
 .app-shell .bg-card, .app-shell .glass-card, .app-shell .stat-card, .app-shell .form-section, .brand-card,
@@ -860,3 +862,6 @@ img, svg, video { max-width: 100%; }
 .native-app body { overscroll-behavior-y: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .native-app input, .native-app textarea, .native-app [contenteditable="true"] { -webkit-user-select: text; user-select: text; }
 .native-app * { -webkit-tap-highlight-color: transparent; }
+
+/* Install-help steps */
+.step-dot { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 999px; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: 12px; font-weight: 700; }

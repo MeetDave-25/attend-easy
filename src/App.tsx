@@ -27,6 +27,13 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   return <>{children}</>;
 };
 
+/** Start page of the installed app: goes straight to the right screen for whoever is signed in. */
+const OpenApp = () => {
+  const { currentUser } = useTimetableStore();
+  if (!currentUser) return <Navigate to="/login" replace />;
+  return <Navigate to={currentUser.role === "student" ? "/student" : "/app/dashboard"} replace />;
+};
+
 const SplashGate = ({ showSplash, onComplete }: { showSplash: boolean; onComplete: () => void }) => {
   if (!showSplash) return null;
   return <ModernSplashScreen onComplete={onComplete} />;
@@ -288,6 +295,7 @@ const App = () => {
               <Routes>
               <Route path="/" element={<Landing />} />
               <Route path="/login" element={<Login />} />
+              <Route path="/open" element={<OpenApp />} />
               <Route
                 path="/app/*"
                 element={

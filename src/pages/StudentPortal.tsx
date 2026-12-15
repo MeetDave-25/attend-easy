@@ -19,6 +19,7 @@ import { dateOfWeekdayThisWeek, lectureStateOn } from "@/lib/dailyStatus";
 import { NotificationPermissionButton } from "@/lib/liveNotifications";
 import ChangePasswordDialog from "@/components/shared/ChangePasswordDialog";
 import { KeyRound } from "lucide-react";
+import { InstallBanner } from "@/components/shared/InstallApp";
 
 type View = "home" | "schedule" | "notifications";
 
@@ -259,6 +260,8 @@ const StudentPortal = () => {
           <Button size="sm" onClick={() => setCurrentView("schedule")} className="gradient-primary border-0">View</Button>
         </div>
       </motion.div>
+
+      <InstallBanner />
 
       {/* Account buttons */}
       <div className="pt-4 border-t border-border space-y-2">

@@ -16,6 +16,7 @@ import { NavLink } from "../NavLink";
 import { useUiStore } from "@/store/uiStore";
 import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
 import ChangePasswordDialog from "@/components/shared/ChangePasswordDialog";
+import { InstallAppButton } from "@/components/shared/InstallApp";
 
 interface SidebarProps {
   onOpenImport?: () => void;
@@ -192,6 +193,7 @@ const Sidebar = ({ onOpenImport }: SidebarProps) => {
 
         {/* Footer */}
         <div className="p-3 border-t sidebar-divider flex-shrink-0 space-y-2">
+          {!isCollapsed && <InstallAppButton className="w-full justify-center" />}
           {isAdmin && onOpenImport && (
             <button
               onClick={onOpenImport}
