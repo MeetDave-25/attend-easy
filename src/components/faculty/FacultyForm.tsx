@@ -114,6 +114,12 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
         </div>
 
         <div className="space-y-2">
+          <Label htmlFor="alias">Alias / short name <span className="font-normal text-muted-foreground">(optional)</span></Label>
+          <Input id="alias" {...register("alias", { maxLength: 20 })} placeholder="e.g. JD" maxLength={20} />
+          <p className="text-xs text-muted-foreground">Shown in timetable cells instead of the full name.</p>
+        </div>
+
+        <div className="space-y-2">
           <Label htmlFor="email">Email Address</Label>
           <Input 
             id="email" 

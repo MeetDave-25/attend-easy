@@ -41,6 +41,8 @@ export interface CollegeConfig {
 export interface Faculty {
   id: string;
   name: string;
+  /** Short name shown in timetable cells, e.g. "VKS". */
+  alias?: string;
   email: string;
   department: string;
   designation: string;
@@ -68,6 +70,8 @@ export interface Faculty {
 export interface Subject {
   id: string;
   name: string;
+  /** Short name shown in timetable cells, e.g. "DBMS". */
+  alias?: string;
   code: string;
   semester: number;
   division: string;

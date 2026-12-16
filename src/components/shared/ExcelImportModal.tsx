@@ -87,10 +87,11 @@ const normalizeSubjectType = (value: string): Subject["type"] => {
 
 const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, string>[] }> = {
   faculty: {
-    headers: ["Name", "Email", "Phone", "Department", "Designation", "Type (permanent/visiting)", "Weekly Load", "Daily Load", "Days", "Time In", "Time Out", "Preferred From", "Preferred To", "Status"],
+    headers: ["Name", "Alias", "Email", "Phone", "Department", "Designation", "Type (permanent/visiting)", "Weekly Load", "Daily Load", "Days", "Time In", "Time Out", "Preferred From", "Preferred To", "Status"],
     sample: [
       {
         Name: "Dr. Ramesh Kumar",
+        Alias: "RK",
         Email: "ramesh.kumar@college.edu",
         Phone: "9876543210",
         Department: "Computer Science",
@@ -107,6 +108,7 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
       },
       {
         Name: "Prof. Sunita Sharma",
+        Alias: "SS",
         Email: "sunita.sharma@college.edu",
         Phone: "9123456780",
         Department: "Mathematics",
@@ -124,10 +126,11 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
     ],
   },
   subjects: {
-    headers: ["Name", "Code", "Year", "Semester", "Division", "Type", "Lectures Per Week", "Teacher", "Session Length", "Combined", "Per Batch", "Theory Hours", "Lab Hours", "Credits"],
+    headers: ["Name", "Alias", "Code", "Year", "Semester", "Division", "Type", "Lectures Per Week", "Teacher", "Session Length", "Combined", "Per Batch", "Theory Hours", "Lab Hours", "Credits"],
     sample: [
       {
         Name: "Data Structures",
+        Alias: "DS",
         Code: "CS301",
         Year: "2",
         Semester: "3",
@@ -144,6 +147,7 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
       },
       {
         Name: "Data Structures Lab",
+        Alias: "DS Lab",
         Code: "CS302",
         Year: "2",
         Semester: "3",
@@ -293,6 +297,7 @@ const ExcelImportModal = ({ isOpen, onClose, initialMode }: ImportModalProps) =>
 
           return {
             name,
+            alias: readCell(r, ["Alias", "Short Name", "Short", "Initials"]).slice(0, 20) || undefined,
             email,
             phone: readCell(r, ["Phone", "Phone Number", "Mobile"]),
             department: readCell(r, ["Department", "Dept"], "General"),
@@ -332,6 +337,7 @@ const ExcelImportModal = ({ isOpen, onClose, initialMode }: ImportModalProps) =>
           const semester = semesterValue ? readNumber(r, ["Semester", "Semester Number", "Sem"], 1) : Math.max(1, year * 2 - 1);
           return {
             name: readCell(r, ["Name", "Subject Name"]),
+            alias: readCell(r, ["Alias", "Short Name", "Short", "Abbreviation"]).slice(0, 20) || undefined,
             code: readCell(r, ["Code", "Subject Code"], `IMPORTED-${importStamp}-${index + 1}`),
             year,
             semester,
@@ -344,7 +350,8 @@ const ExcelImportModal = ({ isOpen, onClose, initialMode }: ImportModalProps) =>
               const raw = readCell(r, ["Teacher", "Faculty", "Teacher Name", "Faculty Name"]);
               const teacher = normalizePersonName(raw);
               if (!teacher) return {};
-              const id = useTimetableStore.getState().faculty.find(f => normalizePersonName(f.name) === teacher)?.id;
+              // by full name or by alias ("VKS")
+              const id = useTimetableStore.getState().faculty.find(f => normalizePersonName(f.name) === teacher || (f.alias && normalizePersonName(f.alias) === teacher))?.id;
               return id ? { facultyId: id } : { teacherName: raw.trim() };
             })(),
             blockSize: Math.max(1, Math.min(3, readNumber(r, ["Session Length", "Block Size", "Periods Per Session"], 1))),

@@ -4,6 +4,7 @@ import { TimetableEntry } from "@/types";
 import { formatTime } from "@/lib/utils";
 import CellDetailModal from "./CellDetailModal";
 import { dateOfWeekdayThisWeek, lectureStateOn } from "@/lib/dailyStatus";
+import { shortName } from "@/lib/shortName";
 
 interface CollegeDailyTimetableProps {
   viewType: "student" | "faculty";
@@ -113,8 +114,8 @@ const CollegeDailyTimetable = ({
                                 <button key={e.id} type="button" onClick={() => setSelectedEntry(e)}
                                   className="rounded-md bg-muted/40 p-1.5 text-center text-xs hover:bg-primary/10">
                                   <span className="block font-bold">{e.batch || "All"}</span>
-                                  {viewType !== "student" && <span className="block truncate">{sub?.name}</span>}
-                                  {viewType !== "student" && <span className="block truncate text-muted-foreground">{t?.name}</span>}
+                                  {viewType !== "student" && <span className="block truncate" title={sub?.name}>{shortName(sub)}</span>}
+                                  {viewType !== "student" && <span className="block truncate text-muted-foreground" title={t?.name}>{shortName(t)}</span>}
                                   <span className="block text-muted-foreground">{rm?.roomNumber}</span>
                                 </button>
                               );
@@ -129,7 +130,7 @@ const CollegeDailyTimetable = ({
                     const room = classrooms.find((item) => item.id === entry.classroomId);
                     // This week's real status: teacher on leave → removed, unless a substitute takes it.
                     const st = lectureStateOn(entry, weekDate, { leaves: leaveEntries, substitutions, config: collegeConfig });
-                    const subName = st.state === "substitute" ? faculty.find((f) => f.id === st.substituteId)?.name : undefined;
+                    const subName = st.state === "substitute" ? shortName(faculty.find((f) => f.id === st.substituteId)) || undefined : undefined;
                     return (
                       <td key={division.id} className={`h-24 border border-border p-2 align-middle ${st.state === "cancelled" || st.state === "holiday" ? "bg-red-50/60 dark:bg-red-950/20" : ""}`}>
                         <button
@@ -149,9 +150,9 @@ const CollegeDailyTimetable = ({
                             </span>
                           ) : (
                             <span className="block space-y-1">
-                              <span className="block font-bold leading-tight">{subject?.name || "Subject"}{entry.batch ? ` · ${entry.batch}` : ""}</span>
+                              <span className="block font-bold leading-tight" title={subject?.name}>{shortName(subject, "Subject")}{entry.batch ? ` · ${entry.batch}` : ""}</span>
                               <span className="block text-xs text-muted-foreground">
-                                {subName ? <><span className="line-through">{teacher?.name}</span> → <span className="font-semibold text-amber-700 dark:text-amber-400">{subName}</span></> : (teacher?.name || "Teacher not assigned")}
+                                {subName ? <><span className="line-through">{shortName(teacher)}</span> → <span className="font-semibold text-amber-700 dark:text-amber-400">{subName}</span></> : <span title={teacher?.name}>{shortName(teacher, "Teacher not assigned")}</span>}
                               </span>
                               <span className="block text-xs text-muted-foreground">Room No. {room?.roomNumber || "—"}</span>
                             </span>

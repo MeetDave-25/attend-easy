@@ -89,7 +89,7 @@ const FacultyManager = () => {
                   {f.name.split(' ').map(n => n[0]).join('').substring(0, 2)}
                 </div>
                 <div>
-                  <h3 className="font-semibold text-foreground text-lg">{f.name}</h3>
+                  <h3 className="font-semibold text-foreground text-lg">{f.name}{f.alias?.trim() && <span className="ml-2 align-middle rounded-md bg-accent px-1.5 py-0.5 text-xs font-bold text-primary">{f.alias.trim()}</span>}</h3>
                   <div className="flex flex-wrap gap-1.5">
                     <Badge variant="outline" className={STATUS_COLORS[f.status] || ''}>
                       {f.status.replace('-', ' ')}

@@ -7,6 +7,7 @@ import CellDetailModal from "./CellDetailModal";
 import DraggableTimetableEntry, { ItemTypes } from './DraggableTimetableEntry';
 import { formatTime } from "@/lib/utils";
 import { toast } from "sonner";
+import { shortName } from '@/lib/shortName';
 
 interface TimetableGridProps {
   viewType: 'student' | 'faculty';
@@ -161,12 +162,12 @@ const TimetableGrid = ({ viewType, filterId, semesterFilterId = 'all' }: Timetab
                                   )}
                                   
                                   <p className="font-bold leading-tight mb-1">
-                                    {subject?.name || 'Unknown'}
+                                    <span title={subject?.name}>{shortName(subject, 'Unknown')}</span>
                                     {entry.batch && <span className="ml-1 text-xs font-semibold opacity-80">· {entry.batch}</span>}
                                   </p>
                                   {viewType === 'faculty' ? (
                                     <div className="text-xs opacity-90 space-y-0.5 font-medium">
-                                      <p>{fac?.name || 'No Faculty'}</p>
+                                      <p title={fac?.name}>{shortName(fac, 'No Faculty')}</p>
                                       <p>Year {semester?.year || '-'} · Sem {semester?.number || '-'} · Div {division?.name || '-'}</p>
                                       <p>Room {room?.roomNumber || 'Unassigned'}</p>
                                     </div>

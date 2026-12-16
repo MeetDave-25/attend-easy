@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { nameWithAlias } from "@/lib/shortName";
 
 const SubjectManager = () => {
   const { subjects, addSubject, updateSubject, deleteSubject, faculty } = useTimetableStore();
@@ -135,7 +136,7 @@ const SubjectManager = () => {
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold leading-snug">{subject.name}</p>
-                  <p className="text-xs text-muted-foreground font-mono">{subject.code}</p>
+                  <p className="text-xs text-muted-foreground font-mono">{subject.code}{subject.alias?.trim() ? <span className="ml-2 font-sans font-bold text-primary">{subject.alias.trim()}</span> : null}</p>
                 </div>
                 <Badge variant={subject.type === 'lab' ? 'lab' : 'theory'}>{subject.type}</Badge>
               </div>
@@ -145,7 +146,7 @@ const SubjectManager = () => {
                 <span>{subject.lectureCountPerWeek}/week{(subject.blockSize || 1) > 1 ? ` · ${subject.blockSize}-period blocks` : ""}</span>
               </div>
               <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border pt-2.5">
-                <span className="text-sm truncate">{assignedFaculty ? assignedFaculty.name : <span className="text-muted-foreground italic">Auto teacher</span>}</span>
+                <span className="text-sm truncate">{assignedFaculty ? nameWithAlias(assignedFaculty) : subject.teacherName ? <span className="text-amber-700 dark:text-amber-400">{subject.teacherName} (not added yet)</span> : <span className="text-muted-foreground italic">Auto teacher</span>}</span>
                 <span className="flex shrink-0">
                   <Button variant="ghost" size="icon" onClick={() => openForm(subject)} aria-label={`Edit ${subject.name}`}><Edit2 className="w-4 h-4 text-blue-500" /></Button>
                   <Button variant="ghost" size="icon" onClick={() => handleDelete(subject.id)} aria-label={`Delete ${subject.name}`}><Trash2 className="w-4 h-4 text-red-500" /></Button>
@@ -177,7 +178,7 @@ const SubjectManager = () => {
               return (
                 <tr key={subject.id}>
                   <td className="font-mono text-sm">{subject.code}</td>
-                  <td className="font-medium">{subject.name}</td>
+                  <td className="font-medium">{subject.name}{subject.alias?.trim() && <span className="ml-2 rounded-md bg-accent px-1.5 py-0.5 text-xs font-bold text-primary">{subject.alias.trim()}</span>}</td>
                   <td>Year {getSubjectYear(subject)}</td>
                   <td>Sem {subject.semester} - Div {subject.division}</td>
                   <td>
@@ -186,7 +187,7 @@ const SubjectManager = () => {
                     </Badge>
                   </td>
                   <td>{subject.lectureCountPerWeek}</td>
-                  <td>{assignedFaculty ? assignedFaculty.name : <span className="text-muted-foreground italic">Auto</span>}</td>
+                  <td>{assignedFaculty ? nameWithAlias(assignedFaculty) : subject.teacherName ? <span className="text-amber-700 dark:text-amber-400">{subject.teacherName} (not added yet)</span> : <span className="text-muted-foreground italic">Auto</span>}</td>
                   <td className="text-right">
                     <Button variant="ghost" size="icon" onClick={() => openForm(subject)}><Edit2 className="w-4 h-4 text-blue-500" /></Button>
                     <Button variant="ghost" size="icon" onClick={() => handleDelete(subject.id)}><Trash2 className="w-4 h-4 text-red-500" /></Button>
@@ -215,6 +216,10 @@ const SubjectManager = () => {
               <div className="space-y-2">
                 <Label>Subject Code</Label>
                 <Input value={formData.code} onChange={e => setFormData({...formData, code: e.target.value})} />
+              </div>
+              <div className="space-y-2">
+                <Label>Alias / short name <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                <Input value={formData.alias || ""} maxLength={20} placeholder="e.g. DBMS" onChange={e => setFormData({...formData, alias: e.target.value})} />
               </div>
               <div className="space-y-2">
                 <Label>Type</Label>

@@ -13,7 +13,7 @@ export const linkPendingTeachers = () => {
   for (const sub of subjects) {
     if (sub.facultyId || !sub.teacherName) continue;
     const want = normalizePersonName(sub.teacherName);
-    const teacher = faculty.find(f => normalizePersonName(f.name) === want);
+    const teacher = faculty.find(f => normalizePersonName(f.name) === want || (f.alias && normalizePersonName(f.alias) === want));
     if (!teacher) continue;
     updateSubject(sub.id, { facultyId: teacher.id, teacherName: undefined });
     addTo.set(teacher.id, [...(addTo.get(teacher.id) || []), sub.id]);
