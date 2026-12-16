@@ -67,6 +67,14 @@ export interface Faculty {
 }
 
 // --- Subject ---
+/** One teacher's share of a subject: lectures per week (per division / batch) and what they cover. */
+export interface SubjectTeacher {
+  facultyId: string;
+  lectures: number;
+  /** e.g. "Unit 1–2" */
+  note?: string;
+}
+
 export interface Subject {
   id: string;
   name: string;
@@ -76,6 +84,11 @@ export interface Subject {
   semester: number;
   division: string;
   facultyId?: string;
+  /**
+   * Shared teaching: several teachers split this subject's weekly lectures
+   * (e.g. Unit 1–2 by one teacher, Unit 3–5 by another). When set, facultyId = the first teacher.
+   */
+  teachers?: SubjectTeacher[];
   /** Teacher name from an Excel import that matched nobody yet; linked when that teacher is added. */
   teacherName?: string;
   lectureCountPerWeek: number;

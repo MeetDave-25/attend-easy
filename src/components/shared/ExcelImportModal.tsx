@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Faculty, Subject, Classroom, Semester, Division } from "@/types";
 import { generateId } from "@/lib/utils";
 import { normalizePersonName } from "@/lib/capacity";
-import { linkPendingTeachers } from "@/lib/linkTeachers";
+import { linkPendingTeachers, resolveTeacherNames } from "@/lib/linkTeachers";
 import {
   Upload, X, CheckCircle2, AlertCircle, FileSpreadsheet, Download, Loader2
 } from "lucide-react";
@@ -346,13 +346,12 @@ const ExcelImportModal = ({ isOpen, onClose, initialMode }: ImportModalProps) =>
             lectureCountPerWeek: readNumber(r, ["Lectures Per Week", "Lecture Count Per Week", "Weekly Lectures"], 3),
             // Teacher by name: "Prof. Vikas Sir" matches the faculty record "VIKAS".
             // Not added yet? Keep the name; it links when that teacher is added (Subjects come before Faculty).
+            // Several teachers ("VKS / Punam") = shared subject, lectures split evenly.
             ...(() => {
-              const raw = readCell(r, ["Teacher", "Faculty", "Teacher Name", "Faculty Name"]);
-              const teacher = normalizePersonName(raw);
-              if (!teacher) return {};
-              // by full name or by alias ("VKS")
-              const id = useTimetableStore.getState().faculty.find(f => normalizePersonName(f.name) === teacher || (f.alias && normalizePersonName(f.alias) === teacher))?.id;
-              return id ? { facultyId: id } : { teacherName: raw.trim() };
+              const raw = readCell(r, ["Teacher", "Faculty", "Teacher Name", "Faculty Name", "Teachers"]);
+              if (!raw.trim()) return {};
+              const resolved = resolveTeacherNames(raw, useTimetableStore.getState().faculty, readNumber(r, ["Lectures Per Week", "Lecture Count Per Week", "Weekly Lectures"], 3));
+              return resolved ? resolved : { teacherName: raw.trim() };
             })(),
             blockSize: Math.max(1, Math.min(3, readNumber(r, ["Session Length", "Block Size", "Periods Per Session"], 1))),
             combined: isYes(readCell(r, ["Combined", "Combined Lecture"])),

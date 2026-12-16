@@ -29,6 +29,7 @@ const StatusBadge = ({ status }: { status: RequestStatus }) => (
   </span>
 );
 import { dateOfWeekdayThisWeek, isoDate, leaveOn, lectureStateOn, weekdayOf } from "@/lib/dailyStatus";
+import { teacherShare, teachesSubject } from "@/lib/subjectTeachers";
 
 const minutesFromTime = (value: string) => {
   const [hours, minutes] = value.split(":").map(Number);
@@ -181,7 +182,7 @@ const FacultyPortal = () => {
   };
 
   // ---- Me ----
-  const mySubjects = me ? subjects.filter(sub => sub.facultyId === me.id || me.subjectIds?.includes(sub.id)) : [];
+  const mySubjects = me ? subjects.filter(sub => teachesSubject(sub, me.id) || me.subjectIds?.includes(sub.id)) : [];
   const weeklyCount = new Set(myWeekly.map(e => (e.groupKey ? `${e.groupKey}|${e.day}|${e.startTime}` : e.id))).size;
   const upcomingDuties = useMemo(() => {
     if (!me) return [];
@@ -477,8 +478,9 @@ const FacultyPortal = () => {
                 {mySubjects.length === 0 ? <Row icon={BookOpen} label="No subjects assigned yet" sub="The HOD assigns subjects on the Faculty page" /> :
                   mySubjects.map(sub => {
                     const n = new Set(myWeekly.filter(e => e.subjectId === sub.id).map(e => (e.groupKey ? `${e.groupKey}|${e.day}|${e.startTime}` : e.id))).size;
-                    return <Row key={sub.id} icon={BookOpen} label={sub.name} sub={`${sub.code} · Sem ${sub.semester} · Div ${sub.division}${sub.type === "lab" ? " · Lab" : ""}`}
-                      right={<span className="text-xs font-semibold tabular-nums text-muted-foreground">{n}/{sub.lectureCountPerWeek} wk</span>} />;
+                    const share = (sub.teachers || []).find(t => t.facultyId === me.id);
+                    return <Row key={sub.id} icon={BookOpen} label={sub.name} sub={`${share && (sub.teachers || []).length > 1 ? `Shared${share.note ? ` · ${share.note}` : ""} · ` : ""}${sub.code} · Sem ${sub.semester} · Div ${sub.division}${sub.type === "lab" ? " · Lab" : ""}`}
+                      right={<span className="text-xs font-semibold tabular-nums text-muted-foreground">{n}/{teacherShare(sub, me.id) || sub.lectureCountPerWeek} wk</span>} />;
                   })}
               </Group>
 

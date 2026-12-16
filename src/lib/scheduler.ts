@@ -33,6 +33,7 @@ import {
 import { generateId, timeToMinutes } from './utils';
 import { solveCore, type CoreLecture, type CoreProblem, type CoreProgress } from './engine/core';
 import { facultyAvailableAt, facultyPrefersSlot } from './facultyAvailability';
+import { subjectTeachers } from './subjectTeachers';
 
 // ============================================================
 // Types
@@ -323,6 +324,31 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
     if (options.length === 0) { addIssue(`${label} has no teacher: there are no active faculty members.`, ['Add faculty, or mark them Active']); return null; }
     return options;
   };
+  /**
+   * Teachers × lecture counts for one division/batch. Shared subjects give each teacher their own
+   * share (fixed teacher); otherwise one task with the subject's full count (fixed or Auto).
+   */
+  const teacherSplits = (subject: Subject, label: string, blockSize: number, fullCount: number): { facultyOptions: Faculty[]; requiredCount: number }[] => {
+    const shares = subjectTeachers(subject);
+    if (shares.length <= 1) {
+      const facultyOptions = resolveFaculty(subject, label);
+      return facultyOptions ? [{ facultyOptions, requiredCount: fullCount }] : [];
+    }
+    const out: { facultyOptions: Faculty[]; requiredCount: number }[] = [];
+    for (const share of shares) {
+      const f = faculty.find(x => x.id === share.facultyId);
+      const who = `${label}${share.note ? ` · ${share.note}` : ''}`;
+      if (!f) { addIssue(`${who}: one of its teachers no longer exists.`, ['Open Subjects and fix the shared teachers']); continue; }
+      if (f.status !== 'active') {
+        addIssue(`${who}: ${f.name} is ${f.status === 'on-leave' ? 'on leave' : 'inactive'}, so their ${share.lectures} lecture(s) were not scheduled.`,
+          [`Mark ${f.name} as Active`, 'Or give their share to another teacher']);
+        continue;
+      }
+      const sessions = Math.ceil(share.lectures / blockSize);
+      out.push({ facultyOptions: [f], requiredCount: dayFilter ? Math.min(sessions, 1) : sessions });
+    }
+    return out;
+  };
   const roomsFor = (subject: Subject, isLab: boolean, homeRoom: Classroom | undefined, combined: boolean): Classroom[] => {
     const override = classroomOverrides[subject.id];
     if (override && usableRooms.some(r => r.id === override)) return usableRooms.filter(r => r.id === override);
@@ -357,17 +383,17 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
       // Combined lecture: all matching divisions together, one teacher, one room.
       if (subject.combined && divisions.length > 1) {
         const label = `${subject.name} (Year ${yearOfSemester(semester.number)} · Sem ${semester.number} · Div ${divisions.map(d => d.name).join('+')} combined)`;
-        const facultyOptions = resolveFaculty(subject, label);
-        if (!facultyOptions) continue;
-        pushTask({
-          subject, semesterId: semester.id, semesterNumber: semester.number,
-          divisionId: divisions[0].id, divisionName: divisions.map(d => d.name).join('+'),
-          divisionIds: divisions.map(d => d.id),
-          groupKeys: divisions.flatMap(d => divisionGroups(semester.id, d)),
-          blockSize, isLab, requiredCount, facultyOptions,
-          roomOptions: roomsFor(subject, isLab, undefined, true),
-          divMaxPerDay: Math.min(...divisions.map(d => (Number(d.maxLecturesPerDay) > 0 ? Number(d.maxLecturesPerDay) : Number.POSITIVE_INFINITY))),
-        });
+        for (const split of teacherSplits(subject, label, blockSize, requiredCount)) {
+          pushTask({
+            subject, semesterId: semester.id, semesterNumber: semester.number,
+            divisionId: divisions[0].id, divisionName: divisions.map(d => d.name).join('+'),
+            divisionIds: divisions.map(d => d.id),
+            groupKeys: divisions.flatMap(d => divisionGroups(semester.id, d)),
+            blockSize, isLab, requiredCount: split.requiredCount, facultyOptions: split.facultyOptions,
+            roomOptions: roomsFor(subject, isLab, undefined, true),
+            divMaxPerDay: Math.min(...divisions.map(d => (Number(d.maxLecturesPerDay) > 0 ? Number(d.maxLecturesPerDay) : Number.POSITIVE_INFINITY))),
+          });
+        }
         continue;
       }
 
@@ -379,16 +405,16 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
         const units = batchWise ? batches.map((b, i) => ({ batch: b, groupKeys: [groups[i]] })) : [{ batch: undefined, groupKeys: groups }];
         for (const unit of units) {
           const label = `${subject.name} (Year ${yearOfSemester(semester.number)} · Sem ${semester.number} · Div ${division.name}${unit.batch ? ` · ${unit.batch}` : ''})`;
-          const facultyOptions = resolveFaculty(subject, label);
-          if (!facultyOptions) continue;
-          pushTask({
-            subject, semesterId: semester.id, semesterNumber: semester.number,
-            divisionId: division.id, divisionName: unit.batch ? `${division.name} · ${unit.batch}` : division.name,
-            divisionIds: [division.id], batch: unit.batch, groupKeys: unit.groupKeys,
-            homeRoomId: homeRoom?.id, blockSize, isLab, requiredCount, facultyOptions,
-            roomOptions: roomsFor(subject, isLab, homeRoom, false),
-            divMaxPerDay: Number(division.maxLecturesPerDay) > 0 ? Number(division.maxLecturesPerDay) : Number.POSITIVE_INFINITY,
-          });
+          for (const split of teacherSplits(subject, label, blockSize, requiredCount)) {
+            pushTask({
+              subject, semesterId: semester.id, semesterNumber: semester.number,
+              divisionId: division.id, divisionName: unit.batch ? `${division.name} · ${unit.batch}` : division.name,
+              divisionIds: [division.id], batch: unit.batch, groupKeys: unit.groupKeys,
+              homeRoomId: homeRoom?.id, blockSize, isLab, requiredCount: split.requiredCount, facultyOptions: split.facultyOptions,
+              roomOptions: roomsFor(subject, isLab, homeRoom, false),
+              divMaxPerDay: Number(division.maxLecturesPerDay) > 0 ? Number(division.maxLecturesPerDay) : Number.POSITIVE_INFINITY,
+            });
+          }
         }
       }
     }

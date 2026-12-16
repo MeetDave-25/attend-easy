@@ -11,6 +11,7 @@ import {
 } from './scheduler';
 import { generateId, timeToMinutes } from './utils';
 import { facultyAvailableAt } from './facultyAvailability';
+import { subjectTeachers } from './subjectTeachers';
 
 export interface DivisionLoad {
   key: string;
@@ -140,17 +141,21 @@ export function analyzeCapacity(input: {
       });
       const batches = (div.batches || []).filter(b => b.trim());
       for (const s of subs) {
-        if (!s.facultyId) continue;
+        const shares = subjectTeachers(s);
+        if (shares.length === 0) continue;
         // A combined lecture is taught once for all its divisions: count it on the first one only.
         const matching = sem.divisions.filter(d => subjectMatchesDivision(s.division, d.name));
         if (s.combined && matching.length > 1 && matching[0].id !== div.id) continue;
         // A batch-wise practical is taught separately to every batch.
         const times = isPracticalSubject(s) && batches.length > 0 && s.batchWise !== false ? batches.length : 1;
-        const entry = facNeed.get(s.facultyId) || { need: 0, parts: [] };
-        const n = Math.max(0, Number(s.lectureCountPerWeek) || 0) * times;
-        entry.need += n;
-        entry.parts.push(`${s.name} · Sem ${sem.number}-${s.combined && matching.length > 1 ? matching.map(d => d.name).join('+') : div.name}${times > 1 ? ` (${times} batches)` : ''} (${n})`);
-        facNeed.set(s.facultyId, entry);
+        // Shared subject: each teacher counts only their own share.
+        for (const share of shares) {
+          const entry = facNeed.get(share.facultyId) || { need: 0, parts: [] };
+          const n = share.lectures * times;
+          entry.need += n;
+          entry.parts.push(`${s.name}${share.note ? ` (${share.note})` : ''} · Sem ${sem.number}-${s.combined && matching.length > 1 ? matching.map(d => d.name).join('+') : div.name}${times > 1 ? ` (${times} batches)` : ''} (${n})`);
+          facNeed.set(share.facultyId, entry);
+        }
       }
     }
   }

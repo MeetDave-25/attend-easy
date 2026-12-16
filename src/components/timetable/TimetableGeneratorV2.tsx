@@ -19,6 +19,7 @@ import { generateInBackground } from "@/lib/engine/runInBackground";
 import { downloadTimetableCsv } from "@/lib/timetableExport";
 import { Semester, Subject } from "@/types";
 import { generateId } from "@/lib/utils";
+import { teacherShare } from "@/lib/subjectTeachers";
 
 const cleanDivisionName = (value: string | undefined) => String(value || "")
   .trim()
@@ -100,7 +101,7 @@ const TimetableGeneratorV2 = () => {
   const unassignedSubjects = subjects.filter(s => !s.facultyId);
   const visitingOverload = faculty.filter(f =>
     f.type === "visiting" && f.weeklyLoad > 0 &&
-    subjects.filter(s => s.facultyId === f.id).reduce((sum, s) => sum + (s.lectureCountPerWeek || 0), 0) > f.weeklyLoad
+    subjects.reduce((sum, s) => sum + teacherShare(s, f.id), 0) > f.weeklyLoad
   );
 
   const readinessItems = [

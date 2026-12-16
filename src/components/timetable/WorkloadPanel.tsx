@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { teacherShare, teachesSubject } from "@/lib/subjectTeachers";
 
 interface WorkloadPanelProps {
   /** If true, shows a compact summary bar instead of full panel */
@@ -25,14 +26,12 @@ const WorkloadPanel = ({ compact = false }: WorkloadPanelProps) => {
   /** Compute how many lectures per week this faculty is expected to teach
    *  based on subjects assigned to them (subject.facultyId === f.id) */
   const getFacultyRequiredLoad = (f: Faculty) => {
-    return subjects
-      .filter(s => s.facultyId === f.id)
-      .reduce((sum, s) => sum + (s.lectureCountPerWeek || 0), 0);
+    return subjects.reduce((sum, s) => sum + teacherShare(s, f.id), 0);
   };
 
   /** Get subjects assigned to a faculty */
   const getFacultySubjects = (f: Faculty): Subject[] => {
-    return subjects.filter(s => s.facultyId === f.id);
+    return subjects.filter(s => teachesSubject(s, f.id));
   };
 
   const startEdit = (f: Faculty) => {

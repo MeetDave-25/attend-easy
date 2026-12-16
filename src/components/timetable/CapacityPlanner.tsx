@@ -45,6 +45,9 @@ const CapacityPlanner = ({ defaultOpen = false }: { defaultOpen?: boolean }) => 
       const keepIds = new Set(group.keep.subjectIds || []);
       for (const extra of group.extras) {
         subjects.filter(sub => sub.facultyId === extra.id).forEach(sub => updateSubject(sub.id, { facultyId: group.keep.id }));
+        subjects.filter(sub => sub.teachers?.some(t => t.facultyId === extra.id)).forEach(sub => updateSubject(sub.id, {
+          teachers: sub.teachers!.map(t => (t.facultyId === extra.id ? { ...t, facultyId: group.keep.id } : t)),
+        }));
         (extra.subjectIds || []).forEach(id => keepIds.add(id));
         deleteFaculty(extra.id);
       }

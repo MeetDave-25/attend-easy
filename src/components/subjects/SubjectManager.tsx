@@ -11,7 +11,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { nameWithAlias } from "@/lib/shortName";
+import { nameWithAlias, shortName } from "@/lib/shortName";
+import { subjectTeachers } from "@/lib/subjectTeachers";
+import TeachersEditor from "./TeachersEditor";
+
+/** "Prof. A (2) + Prof. B (2)" for shared subjects, the teacher's name otherwise. */
+const teacherLabel = (subject: Subject, faculty: { id: string; name: string; alias?: string }[]) => {
+  const shares = subjectTeachers(subject);
+  if (shares.length <= 1) return shares[0] ? nameWithAlias(faculty.find(f => f.id === shares[0].facultyId)) || "Unknown teacher" : "";
+  return shares.map(sh => `${shortName(faculty.find(f => f.id === sh.facultyId), "?")} (${sh.lectures}${sh.note ? `, ${sh.note}` : ""})`).join(" + ");
+};
 
 const SubjectManager = () => {
   const { subjects, addSubject, updateSubject, deleteSubject, faculty } = useTimetableStore();
@@ -44,10 +53,11 @@ const SubjectManager = () => {
   const openForm = (subject?: Subject) => {
     if (subject) {
       setEditingSubject(subject);
-      setFormData({ ...subject, year: subject.year || Math.ceil(subject.semester / 2) });
+      // Teachers list for the form: shared shares, or the single teacher with all lectures, or [] (Auto).
+      setFormData({ ...subject, year: subject.year || Math.ceil(subject.semester / 2), teachers: subjectTeachers(subject) });
     } else {
       setEditingSubject(undefined);
-      setFormData({ name: "", code: "", year: 1, semester: 1, division: "A", lectureCountPerWeek: 4, labRequired: false, theoryHours: 4, labHours: 0, credits: 4, type: 'theory' });
+      setFormData({ name: "", code: "", year: 1, semester: 1, division: "A", lectureCountPerWeek: 4, labRequired: false, theoryHours: 4, labHours: 0, credits: 4, type: 'theory', teachers: [] });
     }
     setIsFormOpen(true);
   };
@@ -58,6 +68,18 @@ const SubjectManager = () => {
       toast.error("Name and Code are required");
       return;
     }
+    // Teachers: none = Auto, one = takes all lectures, two or more = shared (shares must add up).
+    const rows = (formData.teachers || []).filter(t => t.facultyId);
+    if (new Set(rows.map(t => t.facultyId)).size !== rows.length) { toast.error("The same teacher is listed twice"); return; }
+    const total = Number(formData.lectureCountPerWeek) || 0;
+    if (rows.length > 1) {
+      if (rows.some(t => !(Number(t.lectures) > 0))) { toast.error("Give every teacher at least 1 lecture a week"); return; }
+      const sum = rows.reduce((n, t) => n + Number(t.lectures), 0);
+      if (sum !== total) { toast.error(`The teachers' lectures add up to ${sum}, but the subject has ${total} a week`); return; }
+    }
+    formData.teachers = rows.length > 1 ? rows.map(t => ({ facultyId: t.facultyId, lectures: Number(t.lectures), note: t.note?.trim() || undefined })) : undefined;
+    formData.facultyId = rows[0]?.facultyId;
+    if (rows.length) formData.teacherName = undefined;
     
     if (editingSubject) {
       updateSubject(editingSubject.id, formData as Subject);
@@ -146,7 +168,7 @@ const SubjectManager = () => {
                 <span>{subject.lectureCountPerWeek}/week{(subject.blockSize || 1) > 1 ? ` · ${subject.blockSize}-period blocks` : ""}</span>
               </div>
               <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border pt-2.5">
-                <span className="text-sm truncate">{assignedFaculty ? nameWithAlias(assignedFaculty) : subject.teacherName ? <span className="text-amber-700 dark:text-amber-400">{subject.teacherName} (not added yet)</span> : <span className="text-muted-foreground italic">Auto teacher</span>}</span>
+                <span className="text-sm truncate">{assignedFaculty ? teacherLabel(subject, faculty) : subject.teacherName ? <span className="text-amber-700 dark:text-amber-400">{subject.teacherName} (not added yet)</span> : <span className="text-muted-foreground italic">Auto teacher</span>}</span>
                 <span className="flex shrink-0">
                   <Button variant="ghost" size="icon" onClick={() => openForm(subject)} aria-label={`Edit ${subject.name}`}><Edit2 className="w-4 h-4 text-blue-500" /></Button>
                   <Button variant="ghost" size="icon" onClick={() => handleDelete(subject.id)} aria-label={`Delete ${subject.name}`}><Trash2 className="w-4 h-4 text-red-500" /></Button>
@@ -187,7 +209,7 @@ const SubjectManager = () => {
                     </Badge>
                   </td>
                   <td>{subject.lectureCountPerWeek}</td>
-                  <td>{assignedFaculty ? nameWithAlias(assignedFaculty) : subject.teacherName ? <span className="text-amber-700 dark:text-amber-400">{subject.teacherName} (not added yet)</span> : <span className="text-muted-foreground italic">Auto</span>}</td>
+                  <td>{assignedFaculty ? teacherLabel(subject, faculty) : subject.teacherName ? <span className="text-amber-700 dark:text-amber-400">{subject.teacherName} (not added yet)</span> : <span className="text-muted-foreground italic">Auto</span>}</td>
                   <td className="text-right">
                     <Button variant="ghost" size="icon" onClick={() => openForm(subject)}><Edit2 className="w-4 h-4 text-blue-500" /></Button>
                     <Button variant="ghost" size="icon" onClick={() => handleDelete(subject.id)}><Trash2 className="w-4 h-4 text-red-500" /></Button>
@@ -279,28 +301,11 @@ const SubjectManager = () => {
                 </label>
               </div>
               <div className="space-y-2 col-span-2 pt-2 border-t border-border">
-                <Label className="flex items-center gap-1.5">
-                  Teacher
-                  <span className="ml-1 text-xs font-normal text-muted-foreground">(pick one to fix it, or leave on Auto)</span>
-                </Label>
-                <Select value={formData.facultyId || "none"} onValueChange={v => setFormData({...formData, facultyId: v === "none" ? undefined : v})}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select faculty" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Auto — best available teacher</SelectItem>
-                    {faculty.filter(f => f.status === "active").map(f => (
-                      <SelectItem key={f.id} value={f.id}>
-                        {f.name} {f.type === "visiting" ? "(Visiting)" : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  {formData.facultyId
-                    ? "Only this teacher will teach this subject."
-                    : "The generator picks one teacher per division from those who can teach it (set in Faculty → Subjects can teach). Permanent faculty are used first; visiting faculty only up to the lectures they asked for."}
-                </p>
+                <TeachersEditor
+                  rows={formData.teachers || []}
+                  total={Number(formData.lectureCountPerWeek) || 0}
+                  onChange={rows => setFormData({ ...formData, teachers: rows })}
+                />
               </div>
             </div>
             <DialogFooter className="mt-6">
