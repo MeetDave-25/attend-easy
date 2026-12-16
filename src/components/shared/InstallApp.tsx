@@ -77,3 +77,17 @@ export const InstallBanner = () => {
     </>
   );
 };
+
+/** Settings-style row for the Me screens. Hidden once installed (or inside the Android APK). */
+export const InstallAppRow = ({ Row }: { Row: (p: { icon: typeof Download; label: string; sub?: string; onClick?: () => void }) => JSX.Element }) => {
+  const { mode, install } = usePwaInstall();
+  const [help, setHelp] = useState(false);
+  if (mode === "installed" || mode === "none") return null;
+  return (
+    <>
+      <Row icon={Smartphone} label="Install the app" sub="Open LJCCA full-screen from your home screen"
+        onClick={() => { if (mode === "prompt") void install().then(ok => { if (ok) toast.success("Installed! Open LJCCA from your home screen."); }); else setHelp(true); }} />
+      <InstallHelp open={help} onOpenChange={setHelp} mode={mode} />
+    </>
+  );
+};

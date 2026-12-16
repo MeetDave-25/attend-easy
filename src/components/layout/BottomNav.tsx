@@ -1,6 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import {
-  CalendarDays, UserRound, CalendarRange, CalendarX2, Home, LayoutGrid, UserCheck, Zap, type LucideIcon,
+  CalendarDays, UserRound, CalendarRange, CalendarX2, Home, LayoutGrid, UserCheck, type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTimetableStore } from "@/store/timetableStore";
@@ -32,9 +32,9 @@ const BottomNav = () => {
     ]
     : [
       { to: "/app/dashboard", label: "Home", icon: Home, match: (p) => p === "dashboard" },
-      { to: "/app/timetable", label: "Timetable", icon: CalendarDays, match: (p) => p === "timetable" },
-      { to: "/app/generator", label: "Generate", icon: Zap, match: (p) => p === "generator", badge: errors },
+      { to: "/app/timetable", label: "Timetable", icon: CalendarDays, match: (p) => p === "timetable", badge: errors },
       { to: "/app/leave", label: "Leave", icon: UserCheck, match: (p) => p === "leave", badge: waiting },
+      { to: "/app/me", label: "Me", icon: UserRound, match: (p) => p === "me" },
     ];
 
   return (

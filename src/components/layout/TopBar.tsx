@@ -27,6 +27,7 @@ const tabLabels: Record<string, string> = {
   requests: "Faculty Requests",
   leave: "Leave & Substitutes",
   accounts: "People & Logins",
+  me: "Me",
   reports: "Workload Report",
   notifications: "Notifications",
   downloads: "Downloads & Export",

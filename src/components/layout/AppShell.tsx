@@ -26,6 +26,7 @@ import WorkloadReport from "../reports/WorkloadReport";
 import BottomNav from "./BottomNav";
 import LeaveSubstitutes from "../leave/LeaveSubstitutes";
 import PeopleAndLogins from "../accounts/PeopleAndLogins";
+import AdminMe from "../accounts/AdminMe";
 import { InstallBanner } from "@/components/shared/InstallApp";
 
 const Placeholder = ({ title, desc }: { title: string; desc: string }) => (
@@ -119,6 +120,7 @@ const AppShell = () => {
                     <Route path="requests" element={<Placeholder title="Faculty Requests" desc="Manage leave requests, schedule swaps, and alternative arrangements." />} />
                     <Route path="leave" element={<LeaveSubstitutes />} />
                     <Route path="accounts" element={<PeopleAndLogins />} />
+                    <Route path="me" element={currentUser?.role === "faculty" ? <Navigate to="/app/dashboard?tab=me" replace /> : <AdminMe />} />
                     <Route path="notifications" element={<NotificationCenter />} />
                     <Route path="reports" element={<WorkloadReport />} />
                     <Route path="downloads" element={<TimetableDownload />} />

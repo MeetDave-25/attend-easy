@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Bell, CalendarDays, CalendarX2, Clock3, LogOut, UserCheck, CalendarRange, XCircle, CheckCircle2, UserRound, Send, MessageSquarePlus, Download, CalendarPlus, Printer, BookOpen, KeyRound } from "lucide-react";
+import { Bell, CalendarDays, CalendarX2, Clock3, LogOut, UserCheck, CalendarRange, XCircle, CheckCircle2, UserRound, Send, MessageSquarePlus, Download, CalendarPlus, Printer, BookOpen, KeyRound, Moon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,9 @@ import { cn, formatTime } from "@/lib/utils";
 import { LeaveType, Request, RequestStatus, TimetableEntry } from "@/types";
 import { Textarea } from "@/components/ui/textarea";
 import ChangePasswordDialog from "@/components/shared/ChangePasswordDialog";
+import { Group, ProfileCard, Row } from "@/components/shared/MeKit";
+import { InstallAppRow } from "@/components/shared/InstallApp";
+import { Switch } from "@/components/ui/switch";
 import { LEAVE_TYPES, LeaveApplication, REQUEST_TYPES, groupLeave, leaveTypeLabel, prettyDay, prettyRange, requestTypeLabel } from "@/lib/leave";
 import { describeAvailability } from "@/lib/facultyAvailability";
 import { downloadIcs, printWeek } from "@/lib/myTimetableExport";
@@ -40,7 +43,7 @@ const FacultyPortal = () => {
   const {
     currentUser, setCurrentUser, faculty, subjects, classrooms, semesters, timetableEntries, notifications,
     substitutions, collegeConfig, leaveEntries, addLeave, deleteLeave, addNotification,
-    requests, addRequest, deleteRequest,
+    requests, addRequest, deleteRequest, isDarkMode, toggleDarkMode,
   } = useTimetableStore();
   const [now, setNow] = useState(() => new Date());
   // Tab lives in the address (?tab=week) so the phone bottom bar can switch it.
@@ -81,6 +84,7 @@ const FacultyPortal = () => {
   const activeToday = todayLectures.filter(l => lectureStateOn(l.entry, todayIso, ctx).state !== "cancelled" || l.substituteFor);
   const upcoming = myLeaveToday ? undefined : activeToday.find((l) => minutesFromTime(l.entry.endTime) >= nowMin);
   const updates = notificationsForUser(notifications, currentUser, now).slice(0, 5);
+  const unreadCount = notificationsForUser(notifications, currentUser, now).filter(n => !n.isRead).length;
 
   const details = (entry: TimetableEntry) => {
     const subject = subjects.find((s) => s.id === entry.subjectId);
@@ -224,7 +228,7 @@ const FacultyPortal = () => {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 animate-fade-in">
-      <section className="brand-hero relative overflow-hidden rounded-2xl p-4 sm:p-6">
+      <section className={cn("brand-hero relative overflow-hidden rounded-2xl p-4 sm:p-6", tab === "me" && me && "hidden")}>
         <div className="relative z-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div className="flex items-center gap-4">
             <div className="hidden sm:block rounded-2xl bg-white/95 p-2"><BrandLogo size={56} /></div>
@@ -439,85 +443,64 @@ const FacultyPortal = () => {
           )}
 
           {tab === "me" && (
-            <div className="grid gap-5 lg:grid-cols-2">
-              <section className="bg-card p-5 space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="grid h-12 w-12 place-items-center rounded-full bg-primary/10 text-lg font-bold text-primary">{me.name.split(" ").map(n => n[0]).join("").slice(0, 2)}</div>
-                  <div className="min-w-0">
-                    <p className="font-bold leading-tight">{me.name}</p>
-                    <p className="text-xs text-muted-foreground truncate">{me.designation}{me.department ? `, ${me.department}` : ""} · {me.type === "visiting" ? "Visiting" : "Permanent"}</p>
-                    <p className="text-xs text-muted-foreground truncate">{me.email}</p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  <div className="rounded-xl border border-border p-3 text-center"><p className="text-xl font-bold tabular-nums">{weeklyCount}</p><p className="text-[11px] text-muted-foreground">Lectures / week</p></div>
-                  <div className="rounded-xl border border-border p-3 text-center"><p className="text-xl font-bold tabular-nums">{me.weeklyLoad}</p><p className="text-[11px] text-muted-foreground">{me.type === "visiting" ? "Agreed / week" : "Normal load"}</p></div>
-                  <div className="rounded-xl border border-border p-3 text-center"><p className="text-xl font-bold tabular-nums">{mySubjects.length}</p><p className="text-[11px] text-muted-foreground">Subjects</p></div>
-                </div>
-                {weeklyCount > me.weeklyLoad && <p className="text-xs text-amber-700 dark:text-amber-400">You have {weeklyCount - me.weeklyLoad} lecture(s) above your load this week.</p>}
-                <div className="rounded-xl bg-muted/60 p-3 text-sm">
-                  <p className="font-semibold flex items-center gap-1.5"><Clock3 className="h-4 w-4 text-primary" /> Days &amp; hours in college</p>
-                  <p className="text-muted-foreground mt-0.5">{describeAvailability(me, collegeConfig.workingDays) || "All working days · whole day"}</p>
-                  {me.type === "visiting" && (me.preferredFrom || me.preferredTo) && <p className="text-xs text-muted-foreground">Preferred: {me.preferredFrom || "start"}–{me.preferredTo || "end"}</p>}
-                  <p className="text-xs text-muted-foreground mt-1">Need a change? Send a request to the HOD from the Leave tab.</p>
-                </div>
-              </section>
+            <div className="mx-auto max-w-2xl space-y-5">
+              <ProfileCard
+                name={me.name}
+                lines={[[me.designation, me.department].filter(Boolean).join(", ") || "Faculty", me.email]}
+                chips={[
+                  me.type === "visiting" ? { label: "Visiting", tone: "violet" } : { label: "Permanent" },
+                  myLeaveToday ? { label: "On leave today", tone: "amber" } : { label: "Present today", tone: "green" },
+                ]}
+                stats={[
+                  { value: weeklyCount, label: "Lectures / wk" },
+                  { value: me.weeklyLoad > 0 ? me.weeklyLoad : "—", label: me.type === "visiting" ? "Agreed / wk" : "Normal load" },
+                  { value: mySubjects.length, label: "Subjects" },
+                ]}
+              />
+              {me.weeklyLoad > 0 && weeklyCount > me.weeklyLoad && (
+                <p className="-mt-2 px-1 text-xs text-amber-700 dark:text-amber-400">{weeklyCount - me.weeklyLoad} lecture(s) above your load this week.</p>
+              )}
 
-              <section className="bg-card p-5 space-y-3">
-                <h2 className="font-bold flex items-center gap-2"><Download className="h-5 w-5 text-primary" /> My timetable</h2>
-                <p className="text-sm text-muted-foreground">Add every lecture to your phone calendar (with a 10-minute reminder), or print it.</p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <Button onClick={() => { if (!exportLectures.length) return toast.info("No lectures yet"); void downloadIcs(exportLectures, me.name, collegeDisplayName(collegeConfig.collegeName)).then(() => toast.success("Open the calendar file to add your lectures")); }} className="gap-2"><CalendarPlus className="h-4 w-4" /> Add to phone calendar</Button>
-                  <Button variant="outline" onClick={async () => {
+              <Group title="My timetable">
+                <Row icon={CalendarPlus} label="Add to phone calendar" sub="Every lecture, with a 10-minute reminder"
+                  onClick={() => { if (!exportLectures.length) { toast.info("No lectures yet"); return; } void downloadIcs(exportLectures, me.name, collegeDisplayName(collegeConfig.collegeName)).then(() => toast.success("Open the calendar file to add your lectures")); }} />
+                <Row icon={Printer} label="Print / save as PDF" sub="Your full week on one page"
+                  onClick={async () => {
                     const ok = await printWeek(collegeConfig.workingDays.map(day => ({ day, lectures: exportLectures.filter(l => l.entry.day === day) })), me.name, collegeDisplayName(collegeConfig.collegeName));
                     if (!ok) toast.error("Allow pop-ups to print");
-                  }} className="gap-2"><Printer className="h-4 w-4" /> Print / PDF</Button>
-                </div>
-              </section>
+                  }} />
+                <Row icon={Clock3} label="Days & hours in college"
+                  sub={<>{describeAvailability(me, collegeConfig.workingDays) || "All working days · whole day"}{me.type === "visiting" && (me.preferredFrom || me.preferredTo) ? ` · prefers ${me.preferredFrom || "start"}–${me.preferredTo || "end"}` : ""}</>} />
+              </Group>
 
-              <section className="bg-card p-5">
-                <h2 className="font-bold mb-3 flex items-center gap-2"><BookOpen className="h-5 w-5 text-primary" /> My subjects</h2>
-                {mySubjects.length === 0 ? <p className="text-sm text-muted-foreground">No subjects assigned yet.</p> : (
-                  <ul className="divide-y divide-border">
-                    {mySubjects.map(sub => {
-                      const n = new Set(myWeekly.filter(e => e.subjectId === sub.id).map(e => (e.groupKey ? `${e.groupKey}|${e.day}|${e.startTime}` : e.id))).size;
-                      return (
-                        <li key={sub.id} className="py-2.5 flex items-center gap-3 text-sm">
-                          <div className="min-w-0 flex-1"><p className="font-medium">{sub.name}</p><p className="text-xs text-muted-foreground">{sub.code} · Sem {sub.semester} · Div {sub.division}{sub.type === "lab" ? " · Lab" : ""}</p></div>
-                          <span className="text-xs text-muted-foreground tabular-nums">{n}/{sub.lectureCountPerWeek} a week</span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
+              <Group title={`My subjects (${mySubjects.length})`}>
+                {mySubjects.length === 0 ? <Row icon={BookOpen} label="No subjects assigned yet" sub="The HOD assigns subjects on the Faculty page" /> :
+                  mySubjects.map(sub => {
+                    const n = new Set(myWeekly.filter(e => e.subjectId === sub.id).map(e => (e.groupKey ? `${e.groupKey}|${e.day}|${e.startTime}` : e.id))).size;
+                    return <Row key={sub.id} icon={BookOpen} label={sub.name} sub={`${sub.code} · Sem ${sub.semester} · Div ${sub.division}${sub.type === "lab" ? " · Lab" : ""}`}
+                      right={<span className="text-xs font-semibold tabular-nums text-muted-foreground">{n}/{sub.lectureCountPerWeek} wk</span>} />;
+                  })}
+              </Group>
 
-              <section className="bg-card p-5">
-                <h2 className="font-bold mb-3 flex items-center gap-2"><UserCheck className="h-5 w-5 text-primary" /> Substitute duties</h2>
-                {upcomingDuties.length === 0 ? <p className="text-sm text-muted-foreground">No extra lectures assigned to you.</p> : (
-                  <ul className="space-y-2">
-                    {upcomingDuties.slice(0, 12).map(({ x, entry, forName }) => {
-                      const d = details(entry!);
-                      return (
-                        <li key={x.id} className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20 p-3 text-sm">
-                          <p className="font-semibold">{prettyDay(x.date)} · {formatTime(entry!.startTime)}–{formatTime(entry!.endTime)}</p>
-                          <p className="text-xs text-muted-foreground">{d.subject?.name || "Lecture"} · Sem {d.semester?.number ?? "?"}-{d.division?.name ?? "?"} · Room {d.room?.roomNumber || "—"} · for {forName || "a colleague"}</p>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
+              <Group title="Substitute duties">
+                {upcomingDuties.length === 0 ? <Row icon={UserCheck} label="No extra lectures" sub="Lectures you cover for colleagues appear here" /> :
+                  upcomingDuties.slice(0, 8).map(({ x, entry, forName }) => {
+                    const d = details(entry!);
+                    return <Row key={x.id} icon={UserCheck} label={`${prettyDay(x.date)} · ${formatTime(entry!.startTime)}`}
+                      sub={`${d.subject?.name || "Lecture"} · Sem ${d.semester?.number ?? "?"}-${d.division?.name ?? "?"} · Room ${d.room?.roomNumber || "—"} · for ${forName || "a colleague"}`} />;
+                  })}
+              </Group>
 
-              <section className="bg-card p-5 space-y-2 lg:col-span-2">
-                <h2 className="font-bold mb-1">Account</h2>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <ChangePasswordDialog trigger={(open) => (
-                    <Button variant="outline" onClick={open} className="gap-2"><KeyRound className="h-4 w-4" /> Change password</Button>
-                  )} />
-                  <Button variant="outline" onClick={() => { setCurrentUser(null); authAPI.logout(); }} className="gap-2 text-red-600 border-red-200 dark:border-red-900"><LogOut className="h-4 w-4" /> Log out</Button>
-                </div>
-              </section>
+              <Group title="App">
+                <Row icon={Bell} label="Notifications" to="/app/notifications" badge={unreadCount} sub="Announcements and HOD decisions" />
+                <Row icon={Moon} label="Dark mode" chevron={false} right={<Switch checked={isDarkMode} onCheckedChange={toggleDarkMode} aria-label="Dark mode" />} />
+                <InstallAppRow Row={Row} />
+              </Group>
+
+              <Group title="Account">
+                <ChangePasswordDialog trigger={(open) => <Row icon={KeyRound} label="Change password" onClick={open} />} />
+                <Row icon={LogOut} label="Log out" danger chevron={false} onClick={() => { setCurrentUser(null); authAPI.logout(); }} />
+              </Group>
             </div>
           )}
         </>
