@@ -30,6 +30,8 @@ const StatusBadge = ({ status }: { status: RequestStatus }) => (
 );
 import { dateOfWeekdayThisWeek, isoDate, leaveOn, lectureStateOn, weekdayOf } from "@/lib/dailyStatus";
 import { teacherShare, teachesSubject } from "@/lib/subjectTeachers";
+import { planFacultyLoad } from "@/lib/facultyLoad";
+import FacultyLoadSummary from "@/components/faculty/FacultyLoadSummary";
 
 const minutesFromTime = (value: string) => {
   const [hours, minutes] = value.split(":").map(Number);
@@ -182,6 +184,7 @@ const FacultyPortal = () => {
   };
 
   // ---- Me ----
+  const myLoad = useMemo(() => (me ? planFacultyLoad(subjects, semesters).get(me.id) : undefined), [subjects, semesters, me]);
   const mySubjects = me ? subjects.filter(sub => teachesSubject(sub, me.id) || me.subjectIds?.includes(sub.id)) : [];
   const weeklyCount = new Set(myWeekly.map(e => (e.groupKey ? `${e.groupKey}|${e.day}|${e.startTime}` : e.id))).size;
   const upcomingDuties = useMemo(() => {
@@ -458,9 +461,7 @@ const FacultyPortal = () => {
                   { value: mySubjects.length, label: "Subjects" },
                 ]}
               />
-              {me.weeklyLoad > 0 && weeklyCount > me.weeklyLoad && (
-                <p className="-mt-2 px-1 text-xs text-amber-700 dark:text-amber-400">{weeklyCount - me.weeklyLoad} lecture(s) above your load this week.</p>
-              )}
+              <FacultyLoadSummary faculty={me} load={myLoad} />
 
               <Group title="My timetable">
                 <Row icon={CalendarPlus} label="Add to phone calendar" sub="Every lecture, with a 10-minute reminder"

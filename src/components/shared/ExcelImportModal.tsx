@@ -62,7 +62,9 @@ const rawCell = (row: Record<string, ExcelCell>, aliases: string[]) => {
 };
 
 const readNumber = (row: Record<string, ExcelCell>, aliases: string[], fallback: number) => {
-  const value = Number(readCell(row, aliases));
+  const text = readCell(row, aliases).trim();
+  if (text === "") return fallback; // empty cell = default (Number("") would be 0)
+  const value = Number(text);
   return Number.isFinite(value) ? value : fallback;
 };
 
@@ -343,14 +345,15 @@ const ExcelImportModal = ({ isOpen, onClose, initialMode }: ImportModalProps) =>
             semester,
             division: readCell(r, ["Division", "Div"], "All"),
             type,
-            lectureCountPerWeek: readNumber(r, ["Lectures Per Week", "Lecture Count Per Week", "Weekly Lectures"], 3),
+            // Lectures per week = credits unless the sheet says otherwise (4 credits → 4 lectures).
+            lectureCountPerWeek: readNumber(r, ["Lectures Per Week", "Lecture Count Per Week", "Weekly Lectures"], readNumber(r, ["Credits"], 3)),
             // Teacher by name: "Prof. Vikas Sir" matches the faculty record "VIKAS".
             // Not added yet? Keep the name; it links when that teacher is added (Subjects come before Faculty).
             // Several teachers ("VKS / Punam") = shared subject, lectures split evenly.
             ...(() => {
               const raw = readCell(r, ["Teacher", "Faculty", "Teacher Name", "Faculty Name", "Teachers"]);
               if (!raw.trim()) return {};
-              const resolved = resolveTeacherNames(raw, useTimetableStore.getState().faculty, readNumber(r, ["Lectures Per Week", "Lecture Count Per Week", "Weekly Lectures"], 3));
+              const resolved = resolveTeacherNames(raw, useTimetableStore.getState().faculty, readNumber(r, ["Lectures Per Week", "Lecture Count Per Week", "Weekly Lectures"], readNumber(r, ["Credits"], 3)));
               return resolved ? resolved : { teacherName: raw.trim() };
             })(),
             blockSize: Math.max(1, Math.min(3, readNumber(r, ["Session Length", "Block Size", "Periods Per Session"], 1))),

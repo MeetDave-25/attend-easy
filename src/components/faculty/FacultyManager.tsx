@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTimetableStore } from "@/store/timetableStore";
 import { Faculty } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import { toast } from "sonner";
 import { STATUS_COLORS } from "@/lib/utils";
 import FacultyForm from "./FacultyForm";
 import { describeAvailability } from "@/lib/facultyAvailability";
+import { planFacultyLoad } from "@/lib/facultyLoad";
+import FacultyLoadSummary from "./FacultyLoadSummary";
 import {
   Dialog,
   DialogContent,
@@ -19,7 +21,9 @@ import {
 } from "@/components/ui/dialog";
 
 const FacultyManager = () => {
-  const { faculty, deleteFaculty, collegeConfig } = useTimetableStore();
+  const { faculty, deleteFaculty, collegeConfig, subjects, semesters } = useTimetableStore();
+  // Each teacher's weekly load from their subjects (credits/lectures × divisions / batches).
+  const loads = useMemo(() => planFacultyLoad(subjects, semesters), [subjects, semesters]);
   const [searchTerm, setSearchTerm] = useState("");
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingFaculty, setEditingFaculty] = useState<Faculty | undefined>();
@@ -128,15 +132,8 @@ const FacultyManager = () => {
               </div>
             </div>
 
-            <div className="hidden mt-5 pt-4 border-t border-border/50 grid grid-cols-2 gap-4">
-               <div>
-                 <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Weekly Load</p>
-                 <p className="text-lg font-semibold text-foreground">{f.weeklyLoad} <span className="text-sm font-normal text-muted-foreground">lectures</span></p>
-               </div>
-               <div>
-                 <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Subjects</p>
-                 <p className="text-lg font-semibold text-foreground">{f.subjectIds.length}</p>
-               </div>
+            <div className="mt-4">
+              <FacultyLoadSummary faculty={f} load={loads.get(f.id)} />
             </div>
           </div>
         ))}

@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { nameWithAlias, shortName } from "@/lib/shortName";
 import { subjectTeachers } from "@/lib/subjectTeachers";
+import { describeLine, planFacultyLoad } from "@/lib/facultyLoad";
 import TeachersEditor from "./TeachersEditor";
 
 /** "Prof. A (2) + Prof. B (2)" for shared subjects, the teacher's name otherwise. */
@@ -23,7 +24,7 @@ const teacherLabel = (subject: Subject, faculty: { id: string; name: string; ali
 };
 
 const SubjectManager = () => {
-  const { subjects, addSubject, updateSubject, deleteSubject, faculty } = useTimetableStore();
+  const { subjects, addSubject, updateSubject, deleteSubject, faculty, semesters } = useTimetableStore();
   const [searchTerm, setSearchTerm] = useState("");
   const [yearFilter, setYearFilter] = useState("all");
   const [semesterFilter, setSemesterFilter] = useState("all");
@@ -55,12 +56,17 @@ const SubjectManager = () => {
       setEditingSubject(subject);
       // Teachers list for the form: shared shares, or the single teacher with all lectures, or [] (Auto).
       setFormData({ ...subject, year: subject.year || Math.ceil(subject.semester / 2), teachers: subjectTeachers(subject) });
+      setLecturesFollowCredits(Number(subject.lectureCountPerWeek) === Number(subject.credits));
     } else {
       setEditingSubject(undefined);
       setFormData({ name: "", code: "", year: 1, semester: 1, division: "A", lectureCountPerWeek: 4, labRequired: false, theoryHours: 4, labHours: 0, credits: 4, type: 'theory', teachers: [] });
+      setLecturesFollowCredits(true);
     }
     setIsFormOpen(true);
   };
+
+  /** Lectures per week follow the credits until the user sets a different number. */
+  const [lecturesFollowCredits, setLecturesFollowCredits] = useState(true);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -266,9 +272,31 @@ const SubjectManager = () => {
                 <Label>Division</Label>
                 <Input value={formData.division} onChange={e => setFormData({...formData, division: e.target.value})} />
               </div>
-              <div className="space-y-2 col-span-2">
-                <Label>Required Lectures Per Week</Label>
-                <Input type="number" value={formData.lectureCountPerWeek} onChange={e => setFormData({...formData, lectureCountPerWeek: parseInt(e.target.value)})} />
+              <div className="space-y-2">
+                <Label>Credits</Label>
+                <Input type="number" min={0} max={20} value={formData.credits ?? ""} onChange={e => {
+                  const credits = Math.max(0, parseInt(e.target.value) || 0);
+                  // Lectures follow credits (4 credits = 4 lectures a week) unless set differently.
+                  setFormData({ ...formData, credits, ...(lecturesFollowCredits ? { lectureCountPerWeek: credits } : {}) });
+                }} />
+              </div>
+              <div className="space-y-2">
+                <Label>Lectures per week</Label>
+                <Input type="number" min={0} max={30} value={formData.lectureCountPerWeek ?? ""} onChange={e => {
+                  const n = Math.max(0, parseInt(e.target.value) || 0);
+                  setLecturesFollowCredits(n === Number(formData.credits));
+                  setFormData({ ...formData, lectureCountPerWeek: n });
+                }} />
+              </div>
+              <div className="col-span-2 -mt-1 rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                {lecturesFollowCredits
+                  ? <>Lectures per week = credits ({formData.credits || 0}). Change it only if this subject is different.</>
+                  : <>Set differently from credits. <button type="button" className="font-semibold text-primary underline-offset-2 hover:underline" onClick={() => { setLecturesFollowCredits(true); setFormData({ ...formData, lectureCountPerWeek: Number(formData.credits) || 0 }); }}>Use credits ({formData.credits || 0})</button></>}
+                {(() => {
+                  const preview = planFacultyLoad([{ ...(formData as Subject), id: "preview", facultyId: "preview", teachers: undefined }], semesters).get("preview");
+                  if (!preview) return <span className="block mt-0.5">No division of Sem {formData.semester} matches “{formData.division}” yet.</span>;
+                  return <span className="block mt-0.5 text-foreground">Teacher load: <strong>{preview.total} lectures a week</strong>{preview.lines.length ? ` (${preview.lines.map(describeLine).join("; ")})` : ""}.</span>;
+                })()}
               </div>
               <div className="space-y-2">
                 <Label>Session length</Label>
