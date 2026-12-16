@@ -1,4 +1,4 @@
-import type { Faculty, TimeSlot } from '@/types';
+import type { BusyTime, Faculty, TimeSlot } from '@/types';
 
 /**
  * Teacher availability: which days they come and their time in / time out,
@@ -26,8 +26,23 @@ export const facultyAvailableAt = (f: Faculty, slot: Pick<TimeSlot, 'id' | 'day'
   const tin = minutes(f.timeIn), tout = minutes(f.timeOut);
   if (Number.isFinite(tin) && minutes(slot.startTime) < tin) return false;
   if (Number.isFinite(tout) && minutes(slot.endTime) > tout) return false;
+  if (busyDuring(f, slot.day, slot.startTime, slot.endTime)) return false;
   return true;
 };
+
+/** Does the slot overlap one of the teacher's busy times on that day? */
+export const busyDuring = (f: Faculty, day: string, start: string, end: string) => {
+  const s = minutes(start), e = minutes(end);
+  return (f.busyTimes || []).some(b => {
+    if (b.days?.length && !b.days.includes(day)) return false;
+    const bs = minutes(b.from), be = minutes(b.to);
+    return Number.isFinite(bs) && Number.isFinite(be) && bs < e && s < be;
+  });
+};
+
+/** "12:30–14:30" or "Wed 10:00–11:00" */
+export const describeBusy = (b: BusyTime) =>
+  `${b.days?.length ? `${b.days.map(d => SHORT_DAY[d] || d.slice(0, 3)).join(', ')} ` : ''}${b.from}–${b.to}${b.note ? ` (${b.note})` : ''}`;
 
 /** Does this slot fall in the teacher's preferred hours (or preferred slots)? */
 export const facultyPrefersSlot = (f: Faculty, slot: Pick<TimeSlot, 'id' | 'startTime' | 'endTime'>) => {
@@ -49,6 +64,7 @@ export const describeAvailability = (f: Faculty, workingDays: string[] = []) => 
     parts.push(allWorking ? 'All working days' : consecutive ? `${SHORT_DAY[order[0]]}–${SHORT_DAY[order[order.length - 1]]}` : order.map(d => SHORT_DAY[d]).join(', '));
   }
   if (f.timeIn || f.timeOut) parts.push(`${f.timeIn || 'start'}–${f.timeOut || 'end'}`);
+  if (f.busyTimes?.length) parts.push(`busy ${f.busyTimes.map(describeBusy).join(', ')}`);
   return parts.join(' · ');
 };
 
@@ -86,4 +102,25 @@ export const parseTime = (raw: unknown): string | undefined => {
   if (m[3] === 'am' && h === 12) h = 0;
   if (h > 23 || min > 59) return undefined;
   return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+};
+
+/**
+ * Excel "Busy" column: "12:30-14:30", "12:30-2:30 PM", "Wed 10-11", "Mon,Thu 13:00-14:00; Fri 9-10".
+ * Several entries separated by ";" or new lines.
+ */
+export const parseBusyTimes = (raw: unknown): BusyTime[] => {
+  const out: BusyTime[] = [];
+  for (const part of String(raw ?? '').split(/[;\n]+/).map(x => x.trim()).filter(Boolean)) {
+    const m = part.match(/^(.*?)(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)\s*(?:-|–|to)\s*(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)\s*$/i);
+    if (!m) continue;
+    const ampm = (m[3].match(/am|pm/i) || [''])[0];
+    let from = parseTime(/am|pm/i.test(m[2]) ? m[2] : `${m[2]} ${ampm}`.trim());
+    const to = parseTime(m[3]);
+    // "12:30-2:30 PM": the start is 12:30 PM, not AM.
+    if (from && to && from >= to && !/am|pm/i.test(m[2])) from = parseTime(m[2]);
+    if (!from || !to || from >= to) continue;
+    const days = m[1].trim() ? parseDays(m[1].trim()) : undefined;
+    out.push({ from, to, ...(days?.length ? { days } : {}) });
+  }
+  return out;
 };

@@ -38,6 +38,14 @@ export interface CollegeConfig {
 }
 
 // --- Faculty ---
+/** A time the teacher is not available, e.g. 12:30–14:30 (every day, or only some days). */
+export interface BusyTime {
+  from: string; // "HH:mm"
+  to: string;   // "HH:mm"
+  days?: string[];
+  note?: string;
+}
+
 export interface Faculty {
   id: string;
   name: string;
@@ -61,6 +69,8 @@ export interface Faculty {
   /** Preferred teaching hours, "HH:mm" (mainly visiting faculty). Soft preference. */
   preferredFrom?: string;
   preferredTo?: string;
+  /** Busy times inside the college day (meetings, other college…): never scheduled. Empty days = every day. */
+  busyTimes?: BusyTime[];
   status: 'active' | 'inactive' | 'on-leave';
   avatar?: string;
   phone?: string;

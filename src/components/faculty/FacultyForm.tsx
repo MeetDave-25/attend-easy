@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Faculty } from "@/types";
+import { BusyTime, Faculty } from "@/types";
+import { describeBusy } from "@/lib/facultyAvailability";
 import { useTimetableStore } from "@/store/timetableStore";
 import { Button } from "@/components/ui/button";
 import { Info } from "lucide-react";
@@ -15,7 +17,7 @@ import {
 import { DEPARTMENTS, DESIGNATIONS } from "@/lib/utils";
 import { toast } from "sonner";
 import { linkPendingTeachers } from "@/lib/linkTeachers";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, Trash2 } from "lucide-react";
 
 interface FacultyFormProps {
   initialData?: Faculty;
@@ -48,6 +50,7 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
     },
   });
   const availableDays = watch("availableDays") || [];
+  const [busy, setBusy] = useState<BusyTime[]>(() => initialData?.busyTimes ? initialData.busyTimes.map(b => ({ ...b })) : []);
   const timeIn = watch("timeIn") || "";
   const timeOut = watch("timeOut") || "";
   const preferredFrom = watch("preferredFrom") || "";
@@ -70,12 +73,15 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
   const onSubmit = (data: Faculty) => {
     if (data.timeIn && data.timeOut && data.timeIn >= data.timeOut) return toast.error("Time out must be after time in");
     if (data.preferredFrom && data.preferredTo && data.preferredFrom >= data.preferredTo) return toast.error("Preferred hours: 'to' must be after 'from'");
+    const badBusy = busy.find(b => !b.from || !b.to || b.from >= b.to);
+    if (badBusy) return toast.error("Busy time: 'to' must be after 'from'");
     // Store empty strings as "no limit".
     data = {
       ...data,
       timeIn: data.timeIn || undefined, timeOut: data.timeOut || undefined,
-      preferredFrom: data.type === "visiting" ? (data.preferredFrom || undefined) : undefined,
-      preferredTo: data.type === "visiting" ? (data.preferredTo || undefined) : undefined,
+      preferredFrom: data.preferredFrom || undefined,
+      preferredTo: data.preferredTo || undefined,
+      busyTimes: busy.length ? busy.map(b => ({ from: b.from, to: b.to, ...(b.days?.length ? { days: b.days } : {}), ...(b.note?.trim() ? { note: b.note.trim() } : {}) })) : undefined,
     };
     if (initialData) {
       updateFaculty(initialData.id, data);
@@ -253,7 +259,48 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
             <Input id="timeOut" type="time" {...register("timeOut")} />
           </div>
         </div>
-        {facultyType === "visiting" && (
+        {/* Busy times inside the day, e.g. available till 12:30, busy, back at 14:30 */}
+        <div className="rounded-xl border border-border p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <Label>Busy times <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Button type="button" variant="outline" size="sm" className="h-8 gap-1" onClick={() => setBusy([...busy, { from: "12:30", to: "14:30" }])}>
+              <Plus className="h-3.5 w-3.5" /> Add busy time
+            </Button>
+          </div>
+          {busy.length === 0 && <p className="text-xs text-muted-foreground">E.g. busy 12:30–14:30 and back after that. No lectures are placed in busy times.</p>}
+          {busy.map((b, i) => (
+            <div key={i} className="rounded-lg bg-muted/40 p-2.5 space-y-2">
+              <div className="flex items-end gap-2">
+                <div className="space-y-1 flex-1"><span className="text-[11px] text-muted-foreground">From</span>
+                  <Input type="time" value={b.from} onChange={e => setBusy(busy.map((x, k) => (k === i ? { ...x, from: e.target.value } : x)))} /></div>
+                <div className="space-y-1 flex-1"><span className="text-[11px] text-muted-foreground">To</span>
+                  <Input type="time" value={b.to} onChange={e => setBusy(busy.map((x, k) => (k === i ? { ...x, to: e.target.value } : x)))} /></div>
+                <Button type="button" variant="ghost" size="icon" onClick={() => setBusy(busy.filter((_, k) => k !== i))} aria-label="Remove busy time"><Trash2 className="h-4 w-4 text-red-500" /></Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {collegeDays.map(d => {
+                  const on = !b.days?.length || b.days.includes(d);
+                  return (
+                    <button key={d} type="button" aria-pressed={on}
+                      onClick={() => {
+                        const cur = b.days?.length ? b.days : [...collegeDays];
+                        const next = cur.includes(d) ? cur.filter(x => x !== d) : [...cur, d];
+                        if (next.length === 0) return;
+                        setBusy(busy.map((x, k) => (k === i ? { ...x, days: next.length === collegeDays.length ? undefined : collegeDays.filter(y => next.includes(y)) } : x)));
+                      }}
+                      className={`rounded-lg border px-2 py-1 text-xs font-semibold ${on ? "bg-primary/10 border-primary/40 text-primary" : "border-border text-muted-foreground"}`}>
+                      {d.slice(0, 3)}
+                    </button>
+                  );
+                })}
+                <Input value={b.note || ""} maxLength={40} placeholder="Reason (optional)" className="h-8 flex-1 min-w-[120px] text-xs"
+                  onChange={e => setBusy(busy.map((x, k) => (k === i ? { ...x, note: e.target.value } : x)))} />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {(
           <div className="rounded-xl border border-violet-200 dark:border-violet-900 bg-violet-50/60 dark:bg-violet-950/20 p-3 space-y-2">
             <Label>Preferred teaching hours <span className="font-normal text-muted-foreground">(optional)</span></Label>
             <div className="grid grid-cols-2 gap-3 max-w-md">
@@ -266,7 +313,8 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
         <p className="text-xs text-muted-foreground">
           {availableDays.length === 0 ? "Every working day" : `${availableDays.length} day${availableDays.length === 1 ? "" : "s"} a week`}
           {timeIn || timeOut ? ` · ${timeIn || "college start"} to ${timeOut || "college end"}` : " · whole college day"}
-          {facultyType === "visiting" && (preferredFrom || preferredTo) ? ` · prefers ${preferredFrom || "start"}–${preferredTo || "end"}` : ""}
+          {busy.length ? ` · busy ${busy.map(describeBusy).join(", ")}` : ""}
+          {preferredFrom || preferredTo ? ` · prefers ${preferredFrom || "start"}–${preferredTo || "end"}` : ""}
         </p>
       </div>
 

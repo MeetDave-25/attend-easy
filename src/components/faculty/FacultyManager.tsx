@@ -125,7 +125,7 @@ const FacultyManager = () => {
                 <Clock className="w-4 h-4 mt-0.5 shrink-0" />
                 <span>
                   {describeAvailability(f, collegeConfig.workingDays) || "All working days · whole day"}
-                  {f.type === 'visiting' && (f.preferredFrom || f.preferredTo) && (
+                  {(f.preferredFrom || f.preferredTo) && (
                     <span className="block text-xs text-violet-700 dark:text-violet-300">Prefers {f.preferredFrom || "start"}–{f.preferredTo || "end"}</span>
                   )}
                 </span>

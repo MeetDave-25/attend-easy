@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 import type { ImportMode } from "@/store/uiStore";
-import { parseDays, parseTime } from "@/lib/facultyAvailability";
+import { parseBusyTimes, parseDays, parseTime } from "@/lib/facultyAvailability";
 import { saveWorkbook } from "@/lib/fileSave";
 
 interface ImportModalProps {
@@ -89,7 +89,7 @@ const normalizeSubjectType = (value: string): Subject["type"] => {
 
 const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, string>[] }> = {
   faculty: {
-    headers: ["Name", "Alias", "Email", "Phone", "Department", "Designation", "Type (permanent/visiting)", "Weekly Load", "Daily Load", "Days", "Time In", "Time Out", "Preferred From", "Preferred To", "Status"],
+    headers: ["Name", "Alias", "Email", "Phone", "Department", "Designation", "Type (permanent/visiting)", "Weekly Load", "Daily Load", "Days", "Time In", "Time Out", "Busy", "Preferred From", "Preferred To", "Status"],
     sample: [
       {
         Name: "Dr. Ramesh Kumar",
@@ -104,7 +104,8 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
         Days: "Mon-Sat",
         "Time In": "09:00",
         "Time Out": "16:00",
-        "Preferred From": "",
+        Busy: "12:30-2:30 PM",
+        "Preferred From": "11:00",
         "Preferred To": "",
         Status: "active",
       },
@@ -121,6 +122,7 @@ const TEMPLATES: Record<ImportMode, { headers: string[]; sample: Record<string, 
         Days: "Mon, Wed, Fri",
         "Time In": "10:00",
         "Time Out": "14:00",
+        Busy: "Wed 12:00-13:00",
         "Preferred From": "11:00",
         "Preferred To": "13:00",
         Status: "active",
@@ -313,6 +315,7 @@ const ExcelImportModal = ({ isOpen, onClose, initialMode }: ImportModalProps) =>
             availableDays: parseDays(rawCell(r, ["Days", "Available Days", "Working Days"])) || [],
             timeIn: parseTime(rawCell(r, ["Time In", "In Time", "Timein"])),
             timeOut: parseTime(rawCell(r, ["Time Out", "Out Time", "Timeout"])),
+            busyTimes: (() => { const b = parseBusyTimes(rawCell(r, ["Busy", "Busy Times", "Not Available", "Unavailable"])); return b.length ? b : undefined; })(),
             preferredFrom: parseTime(rawCell(r, ["Preferred From", "Preferred Start", "Preferred Hours From"])),
             preferredTo: parseTime(rawCell(r, ["Preferred To", "Preferred End", "Preferred Hours To"])),
             status: normalizeStatus(readCell(r, ["Status"]), ["active", "inactive", "on-leave"], "active") as Faculty["status"],

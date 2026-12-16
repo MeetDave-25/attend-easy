@@ -472,7 +472,7 @@ const FacultyPortal = () => {
                     if (!ok) toast.error("Allow pop-ups to print");
                   }} />
                 <Row icon={Clock3} label="Days & hours in college"
-                  sub={<>{describeAvailability(me, collegeConfig.workingDays) || "All working days · whole day"}{me.type === "visiting" && (me.preferredFrom || me.preferredTo) ? ` · prefers ${me.preferredFrom || "start"}–${me.preferredTo || "end"}` : ""}</>} />
+                  sub={<>{describeAvailability(me, collegeConfig.workingDays) || "All working days · whole day"}{me.preferredFrom || me.preferredTo ? ` · prefers ${me.preferredFrom || "start"}–${me.preferredTo || "end"}` : ""}</>} />
               </Group>
 
               <Group title={`My subjects (${mySubjects.length})`}>
