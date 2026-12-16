@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { DEPARTMENTS, DESIGNATIONS } from "@/lib/utils";
 import { toast } from "sonner";
+import { linkPendingTeachers } from "@/lib/linkTeachers";
 import { Check, ChevronsUpDown } from "lucide-react";
 
 interface FacultyFormProps {
@@ -81,7 +82,8 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
       toast.success("Faculty updated successfully");
     } else {
       addFaculty(data);
-      toast.success("Faculty added successfully");
+      const linked = linkPendingTeachers();
+      toast.success(linked ? `Faculty added · ${linked} subject(s) from the Excel import linked to them` : "Faculty added successfully");
     }
     onSuccess();
   };

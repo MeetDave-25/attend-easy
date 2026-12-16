@@ -47,17 +47,17 @@ export const useSetupSteps = () => {
       importMode: 'semesters',
     },
     {
-      id: 'faculty', label: 'Faculty', title: 'Add faculty members',
-      hint: 'Teachers with their daily / weekly lecture limits.',
-      icon: Users, count: faculty.length, countLabel: `${faculty.length} faculty`, done: faculty.length > 0,
-      importMode: 'faculty',
-    },
-    {
       id: 'subjects', label: 'Subjects', title: 'Add subjects',
-      hint: 'Subjects per semester and lectures per week. Teacher can be fixed or left on Auto.',
+      hint: 'Subjects per semester and lectures per week. The teacher can be picked later.',
       icon: BookOpen, count: subjects.length, countLabel: `${subjects.length} subjects`,
       done: subjects.length > 0,
       importMode: 'subjects',
+    },
+    {
+      id: 'faculty', label: 'Faculty', title: 'Add faculty members',
+      hint: 'Teachers, the subjects they teach, their days, hours and limits.',
+      icon: Users, count: faculty.length, countLabel: `${faculty.length} faculty`, done: faculty.length > 0,
+      importMode: 'faculty',
     },
   ];
 

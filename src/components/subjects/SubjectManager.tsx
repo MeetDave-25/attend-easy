@@ -122,7 +122,7 @@ const SubjectManager = () => {
           addLabel="Add first subject"
           onAdd={() => openForm()}
           importMode="subjects"
-          tip="Add faculty first, so you can pick who teaches each subject."
+          tip="Add subjects before faculty. Leave the teacher on Auto (or write the name in Excel) — it links when the teacher is added."
         />
       ) : (
       <>

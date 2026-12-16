@@ -38,8 +38,8 @@ const AdminMe = () => {
         lines={[currentUser?.email || "", collegeDisplayName(collegeConfig.collegeName)]}
         chips={[{ label: "Admin / HOD" }]}
         stats={[
-          { value: faculty.length, label: "Faculty" },
           { value: subjects.length, label: "Subjects" },
+          { value: faculty.length, label: "Faculty" },
           { value: divisions, label: "Divisions" },
           { value: weekly, label: "Lectures / wk" },
         ]}
@@ -58,8 +58,8 @@ const AdminMe = () => {
       <Group title="Manage college">
         <Row icon={Zap} label="Generate timetable" to="/app/generator" sub="Clash-free week from your data" />
         <Row icon={LoginsIcon} label="People & logins" to="/app/accounts" sub="Admins, teacher logins, student import" />
-        <Row icon={Users} label="Faculty" to="/app/faculty" sub={`${faculty.length} teacher${faculty.length === 1 ? "" : "s"} · days, hours, load`} />
         <Row icon={BookOpen} label="Subjects" to="/app/subjects" sub={`${subjects.length} subject${subjects.length === 1 ? "" : "s"}`} />
+        <Row icon={Users} label="Faculty" to="/app/faculty" sub={`${faculty.length} teacher${faculty.length === 1 ? "" : "s"} · days, hours, load`} />
         <Row icon={Settings2} label="College settings" to="/app/settings" sub={`${classrooms.length} rooms · ${collegeConfig.workingDays.length} working days`} />
         <Row icon={BarChart3} label="Workload report" to="/app/reports" sub="Lectures per teacher, week or month" />
         <Row icon={FileSpreadsheet} label="Import from Excel" onClick={() => openImport()} sub="Faculty, subjects, rooms, slots" />

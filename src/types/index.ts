@@ -72,6 +72,8 @@ export interface Subject {
   semester: number;
   division: string;
   facultyId?: string;
+  /** Teacher name from an Excel import that matched nobody yet; linked when that teacher is added. */
+  teacherName?: string;
   lectureCountPerWeek: number;
   labRequired: boolean;
   theoryHours: number;
