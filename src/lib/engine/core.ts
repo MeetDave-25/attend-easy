@@ -87,6 +87,9 @@ const W = {
   LATE: 12,
   OVER_TARGET_DAY: 35,
   SAME_SUBJECT_DAY: 150,
+  // Same subject in two periods in a row (separate lectures, not one lab block): avoided
+  // unless there is truly no other way.
+  SAME_SUBJECT_ADJACENT: 900,
   RUN3: 12,
   TRAVEL: 60,
   LOAD_PERM: 6,
@@ -108,6 +111,8 @@ class State {
   readonly fac: Uint8Array; readonly room: Uint8Array; readonly grp: Uint8Array;
   readonly facRoomAt: Int32Array;
   readonly facDay: Int16Array; readonly grpDay: Int16Array; readonly taskDay: Int16Array;
+  /** per subject key × period: lectures starting / ending there (to spot back-to-back repeats) */
+  readonly taskStart: Uint8Array; readonly taskEnd: Uint8Array;
   readonly facWeek: Int32Array;
   readonly period: Int32Array; readonly roomOf: Int32Array;
   placed = 0;
@@ -118,6 +123,7 @@ class State {
     this.facRoomAt = new Int32Array(nFac * P).fill(-1);
     this.facDay = new Int16Array(nFac * D); this.grpDay = new Int16Array(nGroup * D);
     this.taskDay = new Int16Array(nTask * D); this.facWeek = new Int32Array(nFac);
+    this.taskStart = new Uint8Array(nTask * P); this.taskEnd = new Uint8Array(nTask * P);
     for (let f = 0; f < nFac; f++) for (let p = 0; p < P; p++) if (pr.preFac[f * P + p]) { this.facDay[f * D + pr.periodDay[p]]++; this.facWeek[f]++; }
     for (let g = 0; g < nGroup; g++) for (let p = 0; p < P; p++) if (pr.preGrp[g * P + p]) this.grpDay[g * D + pr.periodDay[p]]++;
     this.period = new Int32Array(lectures.length).fill(-1);
@@ -152,6 +158,7 @@ class State {
     this.facDay[L.faculty * pr.D + d] += L.len;
     for (const g of L.groups) this.grpDay[g * pr.D + d] += L.len;
     this.taskDay[L.task * pr.D + d]++;
+    this.taskStart[L.task * P + p]++; this.taskEnd[L.task * P + p + L.len - 1]++;
     this.facWeek[L.faculty] += L.len;
     this.period[l] = p; this.roomOf[l] = r; this.placed++;
   }
@@ -168,6 +175,7 @@ class State {
     this.facDay[L.faculty * pr.D + d] -= L.len;
     for (const g of L.groups) this.grpDay[g * pr.D + d] -= L.len;
     this.taskDay[L.task * pr.D + d]--;
+    this.taskStart[L.task * P + p]--; this.taskEnd[L.task * P + p + L.len - 1]--;
     this.facWeek[L.faculty] -= L.len;
     this.period[l] = -1; this.roomOf[l] = -1; this.placed--;
   }
@@ -228,7 +236,18 @@ export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => voi
     }
     return cost;
   };
-  const taskDayCost = (s: State, t: number, d: number) => Math.max(0, s.taskDay[t * D + d] - 1) * W.SAME_SUBJECT_DAY;
+  const taskDayCost = (s: State, t: number, d: number) => {
+    let c = Math.max(0, s.taskDay[t * D + d] - 1) * W.SAME_SUBJECT_DAY;
+    if (s.taskDay[t * D + d] > 1) {
+      // one lecture of this subject ends right where another one starts
+      const start = pr.dayStart[d], len = pr.dayLen[d];
+      for (let i = 0; i + 1 < len; i++) {
+        const q = start + i;
+        if (pr.contiguousNext[q] && s.taskEnd[t * P + q] && s.taskStart[t * P + q + 1]) c += W.SAME_SUBJECT_ADJACENT;
+      }
+    }
+    return c;
+  };
   const facWeekCost = (s: State, f: number) =>
     Math.max(0, s.facWeek[f] - pr.facWeeklyTarget[f]) * (pr.facVisiting[f] ? W.LOAD_VISIT : W.LOAD_PERM);
   const lectureCost = (l: number, p: number, r: number) => {
@@ -261,6 +280,9 @@ export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => voi
     const g = L.groups[0];
     let sc = 0;
     sc -= s.taskDay[L.task * D + d] * 120;
+    // never right after / before another lecture of the same subject
+    if ((idx > 0 && pr.contiguousNext[p - 1] && s.taskEnd[L.task * P + p - 1]) ||
+        (p + L.len < P && pr.contiguousNext[p + L.len - 1] && s.taskStart[L.task * P + p + L.len])) sc -= 700;
     const cnt = s.grpDay[g * D + d];
     if (cnt >= pr.grpTarget[g]) sc -= 35;
     const before = idx > 0 && s.grp[g * P + p - 1];

@@ -13,9 +13,11 @@ interface TimetableGridProps {
   viewType: 'student' | 'faculty';
   filterId: string; // semId__divId for students, facultyId or all for faculty
   semesterFilterId?: string;
+  /** Show only this division (separate timetable per division). */
+  divisionFilterId?: string;
 }
 
-const TimetableGrid = ({ viewType, filterId, semesterFilterId = 'all' }: TimetableGridProps) => {
+const TimetableGrid = ({ viewType, filterId, semesterFilterId = 'all', divisionFilterId }: TimetableGridProps) => {
   const { timetableEntries, timeSlots, collegeConfig, subjects, faculty, classrooms, semesters, moveTimetableEntry } = useTimetableStore();
   const [selectedCell, setSelectedCell] = useState<TimetableEntry | null>(null);
 
@@ -44,6 +46,7 @@ const TimetableGrid = ({ viewType, filterId, semesterFilterId = 'all' }: Timetab
   let filteredEntries = semesterFilterId !== 'all'
     ? timetableEntries.filter(entry => entry.semesterId === semesterFilterId)
     : timetableEntries;
+  if (divisionFilterId && divisionFilterId !== 'all') filteredEntries = filteredEntries.filter(entry => entry.divisionId === divisionFilterId);
   if (viewType === 'student' && filterId && filterId.includes('__')) {
     const [semId, divId] = filterId.split('__');
     filteredEntries = filteredEntries.filter(e => e.semesterId === semId && (divId === 'all' || e.divisionId === divId));

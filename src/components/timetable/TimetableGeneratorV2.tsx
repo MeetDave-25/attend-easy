@@ -20,6 +20,7 @@ import { downloadTimetableCsv } from "@/lib/timetableExport";
 import { Semester, Subject } from "@/types";
 import { generateId } from "@/lib/utils";
 import { teacherShare } from "@/lib/subjectTeachers";
+import DivisionCoverageAlert from "@/components/shared/DivisionCoverageAlert";
 
 const cleanDivisionName = (value: string | undefined) => String(value || "")
   .trim()
@@ -451,6 +452,8 @@ const TimetableGeneratorV2 = () => {
           </div>
         )}
       </div>
+
+      <DivisionCoverageAlert />
 
       {/* ── ZONE 2: Will everything fit? (does the arithmetic, offers automatic fix) ── */}
       <CapacityPlanner />

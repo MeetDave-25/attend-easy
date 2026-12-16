@@ -668,6 +668,14 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
 
   const lectures: CoreLecture[] = [];
   const lectureTask: number[] = [];
+  // "Same subject" key for spreading: one subject in one division (or batch), across ALL its
+  // teachers (shared subjects). The solver avoids it twice a day and never back-to-back.
+  const subjectKeyIndex = new Map<string, number>();
+  const subjectKey = (t: Task) => {
+    const k = `${t.subject.id}|${(t.divisionIds || [t.divisionId]).join('+')}|${t.batch || ''}`;
+    if (!subjectKeyIndex.has(k)) subjectKeyIndex.set(k, subjectKeyIndex.size);
+    return subjectKeyIndex.get(k)!;
+  };
   for (const t of tasks) {
     let prev = -1;
     const roomIds = t.roomOptions.map(r => roomIndex.get(r.id)).filter((i): i is number => i !== undefined);
@@ -677,7 +685,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
     const rooms = home >= 0 ? [home, ...roomIds.filter(r => r !== home)] : roomIds;
     for (let k = 0; k < t.requiredCount; k++) {
       lectures.push({
-        task: t.index,
+        task: subjectKey(t),
         faculty: facIndex.get(t.facultyOptions[0].id)!,
         groups: t.groupKeys.map(g => groupIndex.get(g)!),
         len: t.blockSize,
@@ -717,7 +725,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
 
   const problem: CoreProblem = {
     P, D: workingDays.length, periodDay, contiguousNext, dayStart, dayLen,
-    nFac, nRoom, nGroup, nTask: tasks.length, lectures,
+    nFac, nRoom, nGroup, nTask: Math.max(1, subjectKeyIndex.size), lectures,
     facAllowed, facPreferred, grpAllowed, roomBlock,
     facDailyMax: Int32Array.from(facList.map(f => capInt(getFacultyDailyLimit(f, config)))),
     facWeeklyTarget: Int32Array.from(facList.map(f => (f.weeklyLoad > 0 ? f.weeklyLoad : 999))),

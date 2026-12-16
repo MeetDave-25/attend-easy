@@ -15,6 +15,7 @@ import { nameWithAlias, shortName } from "@/lib/shortName";
 import { subjectTeachers } from "@/lib/subjectTeachers";
 import { describeLine, planFacultyLoad } from "@/lib/facultyLoad";
 import TeachersEditor from "./TeachersEditor";
+import DivisionCoverageAlert from "@/components/shared/DivisionCoverageAlert";
 
 /** "Prof. A (2) + Prof. B (2)" for shared subjects, the teacher's name otherwise. */
 const teacherLabel = (subject: Subject, faculty: { id: string; name: string; alias?: string }[]) => {
@@ -115,6 +116,27 @@ const SubjectManager = () => {
           <Plus className="w-4 h-4" /> Add Subject
         </Button>
       </div>
+
+      <DivisionCoverageAlert />
+      {(() => {
+        const blocks = subjects.filter(s => (s.blockSize || 1) > 1);
+        if (blocks.length === 0) return null;
+        return (
+          <div className="rounded-2xl border border-border bg-card p-4 text-sm flex flex-wrap items-center gap-3">
+            <span className="min-w-0 flex-1">
+              <strong>{blocks.length} subject{blocks.length === 1 ? " is" : "s are"} set to {blocks.length === 1 ? "a double period" : "double periods"}</strong>
+              <span className="block text-xs text-muted-foreground">
+                {blocks.slice(0, 4).map(s => s.alias || s.name).join(", ")}{blocks.length > 4 ? "…" : ""} — each session takes 2 periods back-to-back, so the timetable shows the subject twice in a row.
+                If they should be separate lectures on different days, make them single periods.
+              </span>
+            </span>
+            <Button size="sm" variant="outline" onClick={() => {
+              blocks.forEach(s => updateSubject(s.id, { blockSize: 1 }));
+              toast.success(`${blocks.length} subject(s) are now single lectures, spread over the week. Generate again to apply.`);
+            }}>Make all single periods</Button>
+          </div>
+        );
+      })()}
 
       <div className="glass-card p-4 rounded-2xl flex flex-col lg:flex-row gap-4">
         <div className="relative flex-1">
@@ -270,7 +292,33 @@ const SubjectManager = () => {
               </div>
               <div className="space-y-2">
                 <Label>Division</Label>
-                <Input value={formData.division} onChange={e => setFormData({...formData, division: e.target.value})} />
+                {(() => {
+                  const sem = semesters.find(x => Number(x.number) === Number(formData.semester));
+                  const names = sem?.divisions.map(d => d.name) || [];
+                  if (names.length === 0) return <Input value={formData.division} onChange={e => setFormData({...formData, division: e.target.value})} placeholder="A, B or All" />;
+                  const raw = String(formData.division || "All").trim();
+                  const all = raw.toUpperCase() === "ALL" || !raw;
+                  const picked = all ? names : raw.split(/[,/&]+/).map(x => x.trim()).filter(Boolean);
+                  const setPicked = (list: string[]) => setFormData({ ...formData, division: list.length === 0 || names.every(n => list.includes(n)) ? "All" : names.filter(n => list.includes(n)).join(",") });
+                  return (
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Divisions">
+                      {names.length > 1 && (
+                        <button type="button" onClick={() => setPicked(names)} aria-pressed={all}
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${all ? "bg-primary text-primary-foreground border-primary" : "border-border"}`}>All</button>
+                      )}
+                      {names.map(n => {
+                        const on = picked.includes(n);
+                        return (
+                          <button key={n} type="button" aria-pressed={on}
+                            onClick={() => { const next = on ? picked.filter(x => x !== n) : [...picked, n]; if (next.length) setPicked(next); }}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${on && !all ? "bg-primary text-primary-foreground border-primary" : on ? "bg-primary/10 border-primary/40 text-primary" : "border-border text-muted-foreground"}`}>
+                            Div {n}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
               <div className="space-y-2">
                 <Label>Credits</Label>
@@ -303,12 +351,16 @@ const SubjectManager = () => {
                 <Select value={String(formData.blockSize || 1)} onValueChange={v => setFormData({ ...formData, blockSize: Number(v) })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="1">1 period (normal lecture)</SelectItem>
-                    <SelectItem value="2">2 periods back-to-back (lab block)</SelectItem>
-                    <SelectItem value="3">3 periods back-to-back</SelectItem>
+                    <SelectItem value="1">Single period — separate lectures on different days</SelectItem>
+                    <SelectItem value="2">Double period — 2 periods together (lab block)</SelectItem>
+                    <SelectItem value="3">Triple period — 3 periods together</SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">Lectures per week counts periods: 4 with a 2-period block = 2 sessions.</p>
+                <p className="text-xs text-muted-foreground">
+                  {(formData.blockSize || 1) > 1
+                    ? `${formData.lectureCountPerWeek || 0} lectures = ${Math.ceil((Number(formData.lectureCountPerWeek) || 0) / (formData.blockSize || 1))} sessions of ${formData.blockSize} periods in a row.`
+                    : "Each lecture is placed on its own; never two of this subject back-to-back."}
+                </p>
               </div>
               <div className="space-y-2 col-span-2 flex flex-col gap-2">
                 <label className="flex items-start gap-2 text-sm cursor-pointer">

@@ -69,29 +69,48 @@ const TimetableViews = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-5 py-4 bg-secondary/30 border-b border-border">
             <div>
               <h3 className="font-bold text-lg">Year {semester.year} · Semester {semester.number}</h3>
-              <p className="text-xs text-muted-foreground">{semester.divisions.length} division{semester.divisions.length === 1 ? "" : "s"} · separate schedule</p>
+              <p className="text-xs text-muted-foreground">{semester.divisions.length > 1 ? `Divisions ${semester.divisions.map(d => d.name).join(", ")} · a separate timetable for each` : `Division ${semester.divisions[0]?.name ?? "—"}`}</p>
             </div>
             {viewType === "faculty" && selectedFacultyId !== "all" && (
               <span className="text-sm text-muted-foreground">Filtered faculty schedule</span>
             )}
           </div>
-          {layout === "daily" ? (
-            <CollegeDailyTimetable
-              viewType={viewType}
-              semesterId={semester.id}
-              day={selectedDay}
-              divisionFilterId={viewType === "student" ? selectedDivisionId || "all" : "all"}
-              facultyFilterId={viewType === "faculty" ? selectedFacultyId : "all"}
-            />
-          ) : (
-            <DndProvider backend={HTML5Backend}>
-              <TimetableGrid
-                viewType={viewType}
-                filterId={viewType === 'student' ? `${semester.id}__${selectedDivisionId || "all"}` : selectedFacultyId}
-                semesterFilterId={semester.id}
-              />
-            </DndProvider>
-          )}
+          {(() => {
+            // One separate timetable per division (Sem 4 → Division A, then Division B).
+            const wanted = viewType === "student" && selectedDivisionId && selectedDivisionId !== "all"
+              ? semester.divisions.filter(d => d.id === selectedDivisionId)
+              : semester.divisions;
+            const divs = wanted.length ? wanted : semester.divisions;
+            const separate = divs.length > 1 || (semester.divisions.length > 1);
+            return divs.map(division => (
+              <div key={division.id} className={separate ? "border-t border-border first:border-t-0" : ""}>
+                {separate && (
+                  <div className="flex items-center gap-2 px-5 pt-4 pb-2">
+                    <span className="rounded-lg bg-primary px-2.5 py-1 text-xs font-bold text-primary-foreground">Division {division.name}</span>
+                    <span className="text-xs text-muted-foreground">Sem {semester.number}{division.batches?.length ? ` · batches ${division.batches.join(", ")}` : ""}</span>
+                  </div>
+                )}
+                {layout === "daily" ? (
+                  <CollegeDailyTimetable
+                    viewType={viewType}
+                    semesterId={semester.id}
+                    day={selectedDay}
+                    divisionFilterId={division.id}
+                    facultyFilterId={viewType === "faculty" ? selectedFacultyId : "all"}
+                  />
+                ) : (
+                  <DndProvider backend={HTML5Backend}>
+                    <TimetableGrid
+                      viewType={viewType}
+                      filterId={viewType === 'student' ? `${semester.id}__${division.id}` : selectedFacultyId}
+                      semesterFilterId={semester.id}
+                      divisionFilterId={division.id}
+                    />
+                  </DndProvider>
+                )}
+              </div>
+            ));
+          })()}
         </section>
       ))}
     </div>
