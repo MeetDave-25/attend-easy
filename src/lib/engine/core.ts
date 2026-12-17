@@ -89,7 +89,7 @@ const W = {
   SAME_SUBJECT_DAY: 150,
   // Same subject in two periods in a row (separate lectures, not one lab block): avoided
   // unless there is truly no other way.
-  SAME_SUBJECT_ADJACENT: 900,
+  SAME_SUBJECT_ADJACENT: 5000,
   RUN3: 12,
   TRAVEL: 60,
   LOAD_PERM: 6,
@@ -282,7 +282,7 @@ export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => voi
     sc -= s.taskDay[L.task * D + d] * 120;
     // never right after / before another lecture of the same subject
     if ((idx > 0 && pr.contiguousNext[p - 1] && s.taskEnd[L.task * P + p - 1]) ||
-        (p + L.len < P && pr.contiguousNext[p + L.len - 1] && s.taskStart[L.task * P + p + L.len])) sc -= 700;
+        (p + L.len < P && pr.contiguousNext[p + L.len - 1] && s.taskStart[L.task * P + p + L.len])) sc -= 3000;
     const cnt = s.grpDay[g * D + d];
     if (cnt >= pr.grpTarget[g]) sc -= 35;
     const before = idx > 0 && s.grp[g * P + p - 1];
