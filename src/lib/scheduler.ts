@@ -352,6 +352,9 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
   const roomsFor = (subject: Subject, isLab: boolean, homeRoom: Classroom | undefined, combined: boolean): Classroom[] => {
     const override = classroomOverrides[subject.id];
     if (override && usableRooms.some(r => r.id === override)) return usableRooms.filter(r => r.id === override);
+    // Rooms chosen on the subject, in order of preference.
+    const chosen = (subject.roomIds || []).map(id => usableRooms.find(r => r.id === id)).filter((r): r is Classroom => Boolean(r));
+    if (chosen.length > 0) return chosen;
     if (isLab) return labRooms.length > 0 ? labRooms : (homeRoom ? [homeRoom] : theoryRooms);
     if (combined) {
       // big rooms first: seminar halls, then by capacity
@@ -680,7 +683,8 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
     let prev = -1;
     const roomIds = t.roomOptions.map(r => roomIndex.get(r.id)).filter((i): i is number => i !== undefined);
     // Only rooms this lecture is allowed in (practicals: labs only). Home room first when allowed.
-    const homeCandidate = t.homeRoomId !== undefined ? roomIndex.get(t.homeRoomId) ?? -1 : -1;
+    const prefersRoom = !classroomOverrides[t.subject.id] && Boolean(t.subject.roomIds?.some(id => t.roomOptions.some(r => r.id === id)));
+    const homeCandidate = prefersRoom ? roomIds[0] ?? -1 : t.homeRoomId !== undefined ? roomIndex.get(t.homeRoomId) ?? -1 : -1;
     const home = roomIds.includes(homeCandidate) ? homeCandidate : -1;
     const rooms = home >= 0 ? [home, ...roomIds.filter(r => r !== home)] : roomIds;
     for (let k = 0; k < t.requiredCount; k++) {
@@ -689,7 +693,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
         faculty: facIndex.get(t.facultyOptions[0].id)!,
         groups: t.groupKeys.map(g => groupIndex.get(g)!),
         len: t.blockSize,
-        rooms, homeRoom: home, isLab: t.isLab, prevUnit: prev,
+        rooms, homeRoom: home, prefersRoom, isLab: t.isLab, prevUnit: prev,
       });
       prev = lectures.length - 1;
       lectureTask.push(t.index);

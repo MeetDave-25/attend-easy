@@ -40,6 +40,7 @@ export interface CoreLecture {
   len: number;         // consecutive periods (1 = normal lecture, 2-3 = lab block)
   rooms: number[];     // allowed rooms (first = preferred / home)
   homeRoom: number;    // -1 if none
+  prefersRoom?: boolean; // homeRoom is the subject's own first-choice room (also for practicals)
   isLab: boolean;
   prevUnit: number;    // previous lecture of the same task (symmetry breaking), -1 if first
 }
@@ -100,6 +101,7 @@ const W = {
   LOAD_PERM: 6,
   LOAD_VISIT: 25,
   NOT_HOME: 25,
+  NOT_CHOSEN_ROOM: 150,
   PREFERRED: -8,
 };
 
@@ -261,7 +263,7 @@ export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => voi
   const lectureCost = (l: number, p: number, r: number) => {
     const L = lectures[l];
     let c = 0;
-    if (!L.isLab && L.homeRoom >= 0 && r !== L.homeRoom) c += W.NOT_HOME;
+    if (L.homeRoom >= 0 && r !== L.homeRoom) c += L.prefersRoom ? W.NOT_CHOSEN_ROOM : L.isLab ? 0 : W.NOT_HOME;
     if (pr.facPreferred[L.faculty * P + p]) c += W.PREFERRED;
     return c;
   };
@@ -298,7 +300,7 @@ export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => voi
     if (before || after) sc += 20;
     sc -= idx * (cnt === 0 ? 10 : 3);
     sc -= s.facDay[L.faculty * D + d] * 4;
-    if (!L.isLab && L.homeRoom >= 0 && r === L.homeRoom) sc += 20;
+    if ((!L.isLab || L.prefersRoom) && L.homeRoom >= 0 && r === L.homeRoom) sc += 20;
     if (pr.facPreferred[L.faculty * P + p]) sc += 8;
     return sc + rand() * 2;
   };

@@ -108,6 +108,8 @@ export interface Subject {
   credits: number;
   type: 'theory' | 'lab' | 'seminar';
   year?: number;
+  /** Only these rooms may be used, first = first choice (e.g. Laravel: 17, then Lab 18). Empty = automatic. */
+  roomIds?: string[];
   /** Periods per session (2 = a practical runs as one 2-period block). Default 1. */
   blockSize?: number;
   /** Practical done separately by each batch of the division (B1, B2...). Default true for practicals when the division has batches. */

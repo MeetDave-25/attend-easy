@@ -25,7 +25,7 @@ const teacherLabel = (subject: Subject, faculty: { id: string; name: string; ali
 };
 
 const SubjectManager = () => {
-  const { subjects, addSubject, updateSubject, deleteSubject, faculty, semesters } = useTimetableStore();
+  const { subjects, addSubject, updateSubject, deleteSubject, faculty, semesters, classrooms } = useTimetableStore();
   const [searchTerm, setSearchTerm] = useState("");
   const [yearFilter, setYearFilter] = useState("all");
   const [semesterFilter, setSemesterFilter] = useState("all");
@@ -379,6 +379,25 @@ const SubjectManager = () => {
                     <span className="block text-xs text-muted-foreground">All divisions of this subject sit together (e.g. Div A + B in a seminar hall), one teacher, same time.</span>
                   </span>
                 </label>
+              </div>
+              <div className="space-y-2 col-span-2 pt-2 border-t border-border">
+                <Label>Rooms <span className="font-normal text-muted-foreground">(optional, tap in order: first choice first)</span></Label>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Rooms for this subject">
+                  {classrooms.map(r => {
+                    const picked = (formData.roomIds || []).filter(id => classrooms.some(c => c.id === id));
+                    const at = picked.indexOf(r.id);
+                    return (
+                      <button key={r.id} type="button" aria-pressed={at >= 0}
+                        onClick={() => setFormData({ ...formData, roomIds: at >= 0 ? picked.filter(id => id !== r.id) : [...picked, r.id] })}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${at >= 0 ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground"}`}>
+                        {at >= 0 ? `${at + 1}. ` : ""}{r.roomNumber}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {formData.roomIds?.length ? "Only these rooms are used; the first one whenever it is free." : "Automatic: the class's home room, or any lab for practicals."}
+                </p>
               </div>
               <div className="space-y-2 col-span-2 pt-2 border-t border-border">
                 <TeachersEditor
