@@ -338,7 +338,12 @@ export const useTimetableStore = create<TimetableState>()(
             divisions: Array.isArray(semester.divisions) ? semester.divisions : [],
           })),
         } : {}),
-        ...(Array.isArray(data.timeSlots) ? { timeSlots: data.timeSlots } : {}),
+        // The server calls it orderIdx; without this, slots lose their order after loading.
+        ...(Array.isArray(data.timeSlots) ? {
+          timeSlots: data.timeSlots.map((slot, i) => ({
+            ...slot, order: Number(slot.order ?? (slot as TimeSlot & { orderIdx?: number }).orderIdx) || i + 1,
+          })),
+        } : {}),
         ...(Array.isArray(data.timetableEntries) ? { timetableEntries: data.timetableEntries } : {}),
         ...(Array.isArray(data.notifications) ? { notifications: data.notifications } : {}),
         ...(Array.isArray(data.leaveEntries) ? { leaveEntries: data.leaveEntries } : {}),

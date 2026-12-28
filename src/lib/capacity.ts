@@ -239,13 +239,16 @@ export function analyzeCapacity(input: {
   let cannotExtend = false;
   if (periodsPerDay > 0 && targetPerDay > periodsPerDay && (maxDivNeed > weeklyPeriods || maxFacNeed > weeklyPeriods)) {
     const extra = targetPerDay - periodsPerDay;
-    const lastEnd = Math.max(...lectureSlots.map(s => timeToMinutes(s.endTime)), timeToMinutes(config.endTime));
-    let end = lastEnd;
+    // Same steps as appendLecturePeriods: from the last lecture, with the short break in between.
+    const gap = Math.max(0, Number(config.shortBreakDuration) || 0);
+    let end = Math.max(...lectureSlots.map(s => timeToMinutes(s.endTime)));
     const ls = timeToMinutes(config.lunchBreakStart), le = timeToMinutes(config.lunchBreakEnd);
     for (let i = 0; i < extra; i += 1) {
+      end += gap;
       if (end < le && end + config.lectureDuration > ls) end = le;
       end += config.lectureDuration;
     }
+    end = Math.max(end, timeToMinutes(config.endTime));
     if (end > LATEST_END) cannotExtend = true;
     else periodsPlan = { from: periodsPerDay, to: targetPerDay, newEndTime: fmt(end) };
   }
@@ -295,10 +298,13 @@ export function appendLecturePeriods(timeSlots: TimeSlot[], config: CollegeConfi
   for (const day of config.workingDays) {
     const daySlots = result.filter(s => s.day === day);
     let count = lectureSlotsOf(daySlots, config).length;
-    let cursor = daySlots.length
-      ? Math.max(...daySlots.map(s => timeToMinutes(s.endTime)))
+    const gap = Math.max(0, Number(config.shortBreakDuration) || 0);
+    const last = [...daySlots].sort((a, b) => timeToMinutes(b.endTime) - timeToMinutes(a.endTime))[0];
+    // Keep the short break after a lecture (none is needed straight after the main break).
+    let cursor = last
+      ? timeToMinutes(last.endTime) + (last.slotType === 'lecture' || last.slotType === 'lab' ? gap : 0)
       : timeToMinutes(config.startTime);
-    let order = daySlots.length ? Math.max(...daySlots.map(s => s.order)) + 1 : 1;
+    let order = daySlots.length ? Math.max(...daySlots.map(s => Number(s.order) || 0)) + 1 : 1;
     while (count < targetPerDay) {
       if (cursor < le && cursor + config.lectureDuration > ls) cursor = le; // skip lunch
       result.push({
@@ -306,7 +312,7 @@ export function appendLecturePeriods(timeSlots: TimeSlot[], config: CollegeConfi
         startTime: fmt(cursor), endTime: fmt(cursor + config.lectureDuration),
         slotType: 'lecture', order: order++,
       });
-      cursor += config.lectureDuration;
+      cursor += config.lectureDuration + gap;
       count += 1;
     }
   }

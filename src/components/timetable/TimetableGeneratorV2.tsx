@@ -21,6 +21,8 @@ import { Semester, Subject } from "@/types";
 import { generateId } from "@/lib/utils";
 import { teacherShare } from "@/lib/subjectTeachers";
 import DivisionCoverageAlert from "@/components/shared/DivisionCoverageAlert";
+import DivisionModeDialog from "./DivisionModeDialog";
+import { splitSemesters } from "@/lib/divisionMode";
 
 const cleanDivisionName = (value: string | undefined) => String(value || "")
   .trim()
@@ -96,6 +98,8 @@ const TimetableGeneratorV2 = () => {
   const [strategy, setStrategy] = useState<Strategy>("balanced");
   const [autoAdjust, setAutoAdjust] = useState(true);
   const [showIssues, setShowIssues] = useState(false);
+  /** "Combined or separate?" is asked before every generation when a semester has several divisions. */
+  const [askDivisions, setAskDivisions] = useState(false);
 
   // Readiness checks
   const activeFaculty = faculty.filter(f => f.status === "active");
@@ -536,7 +540,7 @@ const TimetableGeneratorV2 = () => {
             size="xl"
             variant="gradient"
             className="w-full sm:w-auto text-base font-bold px-10 py-4 shadow-xl shadow-primary/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
-            onClick={handleGenerate}
+            onClick={() => (splitSemesters(semesters, subjects).length > 0 ? setAskDivisions(true) : handleGenerate())}
             disabled={!isReady}
           >
             <Zap className="w-5 h-5 mr-2 fill-current" />
@@ -551,6 +555,7 @@ const TimetableGeneratorV2 = () => {
           </div>
         )}
       </div>
+      <DivisionModeDialog open={askDivisions} onOpenChange={setAskDivisions} onConfirm={() => { setAskDivisions(false); handleGenerate(); }} />
     </motion.div>
   );
 };

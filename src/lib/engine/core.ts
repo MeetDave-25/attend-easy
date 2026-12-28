@@ -83,8 +83,13 @@ export interface CoreResult {
 
 const W = {
   UNPLACED: 100_000,
-  GAP: 40,
-  LATE: 12,
+  // Every class starts with the first period, has no free period in the middle, and similar
+  // days through the week (22 lectures = 4,4,4,4,3,3 — not 5,5,2…).
+  EMPTY_DAY: 4000,
+  NOT_FIRST: 2500,
+  GAP: 600,
+  LATE: 60,
+  EVEN: 90,
   OVER_TARGET_DAY: 35,
   SAME_SUBJECT_DAY: 150,
   // Same subject in two periods in a row (separate lectures, not one lab block): avoided
@@ -186,7 +191,8 @@ export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => voi
   const N = lectures.length;
   const rand = mulberry32(pr.seed || 1);
   const t0 = Date.now();
-  const deadline = t0 + pr.timeBudgetMs;
+  const polishDeadline = t0 + pr.timeBudgetMs;
+  const deadline = t0 + pr.timeBudgetMs * 0.7; // the rest is for fixing late starts
   const searchDeadline = t0 + pr.timeBudgetMs * 0.45;
 
   const byFac: number[][] = Array.from({ length: pr.nFac }, () => []);
@@ -213,10 +219,12 @@ export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => voi
       if (firstAllowed < 0 && pr.grpAllowed[g * P + start + i]) firstAllowed = i;
       if (s.grp[g * P + start + i]) { if (first < 0) first = i; last = i; cnt++; }
     }
-    if (cnt === 0) return 0;
+    if (cnt === 0) return firstAllowed < 0 ? 0 : W.EMPTY_DAY;
     const gaps = (last - first + 1) - cnt;
     const over = Math.max(0, cnt - pr.grpTarget[g]);
-    return gaps * W.GAP + Math.max(0, first - Math.max(0, firstAllowed)) * W.LATE + over * W.OVER_TARGET_DAY;
+    const late = Math.max(0, first - Math.max(0, firstAllowed));
+    // cnt² is smallest over the week when the days are equal.
+    return gaps * W.GAP + (late > 0 ? W.NOT_FIRST : 0) + late * W.LATE + over * W.OVER_TARGET_DAY + cnt * cnt * W.EVEN;
   };
   const facDayCost = (s: State, f: number, d: number) => {
     const start = pr.dayStart[d], len = pr.dayLen[d];
@@ -490,8 +498,63 @@ export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => voi
           if (m !== l && trySwap(s, l, m)) improved = true;
         }
       }
-      if (!improved || Date.now() > deadline) break;
+      if (!improved || Date.now() > polishDeadline) break;
     }
+  };
+
+  /**
+   * Last polish: a class that starts late on some day. Force one of its lectures into the first
+   * period, move whatever was in the way (same teacher, room or class) elsewhere, and keep the
+   * result only when the whole timetable got better.
+   */
+  const fixLateStarts = (input: State, until: number): State => {
+    let best = input;
+    let bestCost = totalCost(best);
+    const copy = (from: State) => { const c = new State(pr); for (let l = 0; l < N; l++) if (from.period[l] >= 0) c.place(l, from.period[l], from.roomOf[l]); return c; };
+    const late = (s: State) => {
+      const out: [number, number][] = [];
+      for (let g = 0; g < pr.nGroup; g++) for (let d = 0; d < D; d++) {
+        if (s.grpDay[g * D + d] === 0) continue;
+        let p = pr.dayStart[d];
+        while (p < pr.dayStart[d] + pr.dayLen[d] && !pr.grpAllowed[g * P + p]) p++;
+        if (p < pr.dayStart[d] + pr.dayLen[d] && !s.grp[g * P + p]) out.push([g, p]);
+      }
+      return out;
+    };
+    while (Date.now() < until) {
+      const targets = late(best);
+      if (targets.length === 0) break;
+      const [g, p] = targets[Math.floor(rand() * targets.length)];
+      const options = byGrp[g].filter(l => best.period[l] >= 0 && pr.facAllowed[lectures[l].faculty * P + p]);
+      if (options.length === 0) { if (targets.length === 1) break; continue; }
+      const l = options[Math.floor(rand() * options.length)];
+      const L = lectures[l];
+      const r = L.rooms[Math.floor(rand() * Math.min(L.rooms.length, 3))];
+      const s = copy(best);
+      s.remove(l);
+      const out: number[] = [];
+      for (let o = 0; o < N; o++) {
+        if (o === l || !occupiesAt(s, o, p, L.len)) continue;
+        const O = lectures[o];
+        if (O.faculty === L.faculty || s.roomOf[o] === r || O.groups.some(x => L.groups.includes(x))) out.push(o);
+      }
+      out.forEach(o => s.remove(o));
+      // The teacher or class may already have a full day: free one other lecture of that day.
+      if (!s.ok(l, p, r, false)) {
+        const day = pr.periodDay[p];
+        const same = [...byFac[L.faculty], ...L.groups.flatMap(x => byGrp[x])].filter(o => o !== l && s.period[o] >= 0 && pr.periodDay[s.period[o]] === day);
+        if (same.length) { const o = same[Math.floor(rand() * same.length)]; s.remove(o); out.push(o); }
+      }
+      if (!s.ok(l, p, r, false)) continue;
+      s.place(l, p, r);
+      for (const o of out) { const v = values(s, o, false); if (v.length) { const pick = v[Math.floor(rand() * Math.min(v.length, 4))]; s.place(o, pick.p, pick.r); } }
+      if (s.placed < best.placed) for (let o = 0; o < N; o++) if (s.period[o] < 0) tryInsert(s, o);
+      if (s.placed < best.placed) continue;
+      localSearch(s, 2);
+      const c = totalCost(s);
+      if (c < bestCost) { best = s; bestCost = c; }
+    }
+    return best;
   };
 
   const mutate = (s: State, k: number) => {
@@ -560,8 +623,9 @@ export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => voi
   }
 
   const winner = population.reduce((m, x) => (x.cost < m.cost ? x : m));
-  const finalState = fromInd(winner);
-  localSearch(finalState, 2);
+  const improved = fromInd(winner);
+  localSearch(improved, 2);
+  const finalState = fixLateStarts(improved, polishDeadline);
   const result = toInd(finalState);
   return {
     period: result.period,

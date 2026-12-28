@@ -260,7 +260,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
     if (dayEnd && timeToMinutes(slot.endTime) > timeToMinutes(dayEnd)) continue; // e.g. Saturday half day
     (slotsByDay[slot.day] ||= []).push(slot);
   }
-  Object.values(slotsByDay).forEach(list => list.sort((a, b) => a.order - b.order));
+  Object.values(slotsByDay).forEach(list => list.sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)));
   const weeklySlotCount = workingDays.reduce((sum, d) => sum + (slotsByDay[d]?.length || 0), 0);
 
   const emptyResult = (): GenerationResult => ({
@@ -733,7 +733,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
     grpDailyMax: Int32Array.from(groupList.map(g => capInt(g.maxPerDay))),
     grpTarget: Int32Array.from(groupList.map(g => groupTarget(g.key))),
     preFac, preRoom, preGrp,
-    timeBudgetMs: input.timeBudgetMs ?? Math.min(6000, 1200 + lectures.length * 12),
+    timeBudgetMs: input.timeBudgetMs ?? (dayFilter ? Math.min(6000, 1200 + lectures.length * 12) : Math.min(15000, 3000 + lectures.length * 60)),
     seed: input.seed ?? 20251,
   };
   const core = lectures.length > 0 && P > 0 ? solveCore(problem, input.onProgress) : null;
@@ -910,31 +910,33 @@ export function detectConflicts(
 export function generateDefaultTimeSlots(config: CollegeConfig): Omit<TimeSlot, 'id'>[] {
   const slots: Omit<TimeSlot, 'id'>[] = [];
   const { workingDays, startTime, endTime, lectureDuration, lunchBreakStart, lunchBreakEnd } = config;
+  if (!(lectureDuration > 0)) return slots;
+  // Short break between two lectures (e.g. L1 11:35–12:25, 5 minutes, L2 12:30–1:20).
+  const gap = Math.max(0, Number(config.shortBreakDuration) || 0);
+  const fmt = (m: number) => `${Math.floor(m / 60).toString().padStart(2, '0')}:${(m % 60).toString().padStart(2, '0')}`;
+  const lunchStart = timeToMinutes(lunchBreakStart);
+  const lunchEnd = timeToMinutes(lunchBreakEnd);
+  const hasLunch = lunchEnd > lunchStart;
 
   for (const day of workingDays) {
-    let currentMinutes = timeToMinutes(startTime);
+    let now = timeToMinutes(startTime);
     const endMinutes = timeToMinutes(config.dayEndTimes?.[day] || endTime);
-    const lunchStartMin = timeToMinutes(lunchBreakStart);
-    const lunchEndMin = timeToMinutes(lunchBreakEnd);
     let order = 1;
+    let lunchDone = !hasLunch || now >= lunchEnd;
 
-    while (currentMinutes + lectureDuration <= endMinutes) {
-      if (currentMinutes < lunchStartMin && currentMinutes + lectureDuration > lunchStartMin) {
+    while (now + lectureDuration <= endMinutes) {
+      // The next lecture would run into the main break: put the break here, then continue after it.
+      if (!lunchDone && now + lectureDuration > lunchStart) {
         slots.push({ day, startTime: lunchBreakStart, endTime: lunchBreakEnd, slotType: 'lunch', order: order++ });
-        currentMinutes = lunchEndMin;
+        now = lunchEnd;
+        lunchDone = true;
         continue;
       }
-      if (currentMinutes >= lunchStartMin && currentMinutes < lunchEndMin) {
-        currentMinutes = lunchEndMin;
-        continue;
-      }
-
-      const slotEnd = currentMinutes + lectureDuration;
-      const fmt = (m: number) => `${Math.floor(m / 60).toString().padStart(2, '0')}:${(m % 60).toString().padStart(2, '0')}`;
-
-      slots.push({ day, startTime: fmt(currentMinutes), endTime: fmt(slotEnd), slotType: 'lecture', order: order++ });
-      currentMinutes = slotEnd;
+      slots.push({ day, startTime: fmt(now), endTime: fmt(now + lectureDuration), slotType: 'lecture', order: order++ });
+      now += lectureDuration + gap;
     }
+    // No lecture fits after the break: a break at the end of the day is not needed.
+    if (slots.length && slots[slots.length - 1].day === day && slots[slots.length - 1].slotType === 'lunch') slots.pop();
   }
 
   return slots;
