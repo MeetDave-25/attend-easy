@@ -147,29 +147,42 @@ export const weekSvg = (m: WeekModel): { svg: string; width: number; height: num
   return { svg: out.join(''), width, height };
 };
 
-const draw = async (m: WeekModel) => {
+const drawAt = async (m: WeekModel, maxPixels: number) => {
   const { svg, width, height } = weekSvg(m);
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
   try {
     const img = new Image();
     await new Promise<void>((ok, no) => { img.onload = () => ok(); img.onerror = () => no(new Error('Could not draw the timetable')); img.src = url; });
     // Sharp for A3 printing, but under the ~16 million pixel canvas limit of iPhones.
-    const scale = Math.min(2, Math.sqrt(15_000_000 / (width * height)));
+    const scale = Math.min(2, Math.sqrt(maxPixels / (width * height)));
     const canvas = document.createElement('canvas');
     canvas.width = Math.floor(width * scale); canvas.height = Math.floor(height * scale);
-    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Not enough memory to draw the timetable');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     return canvas;
   } finally { URL.revokeObjectURL(url); }
 };
 const toBlob = (canvas: HTMLCanvasElement, type: string, quality?: number) => new Promise<Blob>((ok, no) =>
   canvas.toBlob(b => (b ? ok(b) : no(new Error('Could not create the file'))), type, quality));
 
-export const weekPng = async (m: WeekModel) => toBlob(await draw(m), 'image/png');
+/** Draws the sheet and encodes it; phones with little memory get a smaller (still readable) size. */
+const render = async (m: WeekModel, type: string, quality?: number) => {
+  let last: unknown;
+  for (const pixels of [15_000_000, 8_000_000, 4_000_000]) {
+    try { const canvas = await drawAt(m, pixels); return { canvas, blob: await toBlob(canvas, type, quality) }; }
+    catch (error) { last = error; }
+  }
+  throw last;
+};
+
+export const weekPng = async (m: WeekModel) => (await render(m, 'image/png')).blob;
 
 /** One A4 landscape page holding the sheet as a high-resolution image (no PDF library needed). */
 export const weekPdf = async (m: WeekModel) => {
-  const canvas = await draw(m);
-  const jpeg = new Uint8Array(await (await toBlob(canvas, 'image/jpeg', 0.93)).arrayBuffer());
+  const { canvas, blob } = await render(m, 'image/jpeg', 0.93);
+  const jpeg = new Uint8Array(await blob.arrayBuffer());
   const W = 842, H = 595, margin = 14;
   const k = Math.min((W - margin * 2) / canvas.width, (H - margin * 2) / canvas.height);
   const w = canvas.width * k, h = canvas.height * k;

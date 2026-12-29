@@ -737,7 +737,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
     grpDailyMax: Int32Array.from(groupList.map(g => capInt(g.maxPerDay))),
     grpTarget: Int32Array.from(groupList.map(g => groupTarget(g.key))),
     preFac, preRoom, preGrp,
-    timeBudgetMs: input.timeBudgetMs ?? (dayFilter ? Math.min(6000, 1200 + lectures.length * 12) : Math.min(15000, 3000 + lectures.length * 60)),
+    timeBudgetMs: input.timeBudgetMs ?? (dayFilter ? Math.min(6000, 1200 + lectures.length * 12) : Math.min(20000, 4000 + lectures.length * 110)),
     seed: input.seed ?? 20251,
   };
   const core = lectures.length > 0 && P > 0 ? solveCore(problem, input.onProgress) : null;

@@ -71,6 +71,8 @@ export interface CoreProblem {
   preGrp: Uint8Array;
   timeBudgetMs: number;
   seed: number;
+  /** Fixed start period per lecture (-1 = free). Set by solveCore: first periods are planned first. */
+  pin?: Int32Array;
 }
 
 export interface CoreProgress { phase: 'search' | 'optimise'; percent: number; placed: number; total: number; cost: number; generation?: number }
@@ -139,6 +141,7 @@ class State {
 
   ok(l: number, p: number, r: number, symmetry: boolean): boolean {
     const pr = this.pr; const L = pr.lectures[l]; const P = pr.P; const d = pr.periodDay[p];
+    if (pr.pin && pr.pin[l] >= 0 && pr.pin[l] !== p) return false;
     for (let i = 0; i < L.len; i++) {
       const q = p + i;
       if (q >= P) return false;
@@ -188,12 +191,92 @@ class State {
   }
 }
 
+/**
+ * Every class starts with the first period: choose those lectures for the whole week before
+ * anything else (one free teacher and room per class and day, no lecture used twice).
+ * Backtracking with random restarts; when it is impossible, the plan covering most class-days.
+ */
+function planFirstPeriods(pr: CoreProblem, until: number): { pin: Int32Array; missing: number; pinned: number } {
+  const { P, D, lectures, nGroup } = pr;
+  const rand = mulberry32((pr.seed || 1) + 77);
+  const free = { ...pr, pin: undefined };
+  const byGrp: number[][] = Array.from({ length: nGroup }, () => []);
+  lectures.forEach((L, i) => L.groups.forEach(g => byGrp[g].push(i)));
+  const cells: { g: number; p: number }[] = [];
+  for (let g = 0; g < nGroup; g++) {
+    if (byGrp[g].length < D) continue; // fewer lectures than days: it cannot come every day
+    for (let d = 0; d < D; d++) {
+      for (let p = pr.dayStart[d]; p < pr.dayStart[d] + pr.dayLen[d]; p++) {
+        if (!pr.grpAllowed[g * P + p]) continue;
+        if (!pr.preGrp[g * P + p]) cells.push({ g, p });
+        break;
+      }
+    }
+  }
+  const best = { pin: new Int32Array(lectures.length).fill(-1), missing: cells.length, pinned: 0 };
+  while (best.missing > 0 && Date.now() < until) {
+    const s = new State(free);
+    let nodes = 0;
+    const save = (missing: number) => {
+      if (missing >= best.missing) return;
+      best.missing = missing; best.pin = s.period.slice(); best.pinned = s.placed;
+    };
+    const search = (skipped: number, skip: Set<number>): boolean => {
+      if (++nodes > 4000 || skipped >= best.missing) return false;
+      // Most constrained class-day first; identical lectures of a subject count once.
+      let pick = -1; let options: { l: number; r: number }[] = [];
+      for (let i = 0; i < cells.length; i++) {
+        const { g, p } = cells[i];
+        if (skip.has(i) || s.grp[g * P + p]) continue;
+        const seen = new Set<string>(); const opts: { l: number; r: number }[] = [];
+        for (const l of byGrp[g]) {
+          if (s.period[l] >= 0) continue;
+          const L = lectures[l]; const key = `${L.task}|${L.faculty}`;
+          if (seen.has(key)) continue;
+          const r = L.rooms.find(x => s.ok(l, p, x, false));
+          if (r === undefined) continue;
+          seen.add(key); opts.push({ l, r });
+        }
+        if (pick < 0 || opts.length < options.length) { pick = i; options = opts; }
+        if (opts.length === 0) break;
+      }
+      if (pick < 0) { save(skipped); return skipped === 0; }
+      const { p } = cells[pick];
+      for (const o of options.map(v => ({ ...v, k: rand() })).sort((a, b) => a.k - b.k)) {
+        s.place(o.l, p, o.r);
+        if (search(skipped, skip)) return true;
+        s.remove(o.l);
+        if (nodes > 4000) return false;
+      }
+      skip.add(pick);
+      const done = search(skipped + 1, skip);
+      skip.delete(pick);
+      return done;
+    };
+    search(0, new Set());
+  }
+  return best;
+}
+
 export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => void): CoreResult {
+  const plan = pr.D > 1 ? planFirstPeriods(pr, Date.now() + Math.min(1500, pr.timeBudgetMs * 0.15)) : undefined;
+  if (!plan || plan.pinned === 0) return solve(pr, onProgress);
+  // Pinned subjects drop the "identical lectures in order" shortcut: their order is already decided.
+  const fixedTasks = new Set(pr.lectures.filter((_, i) => plan.pin[i] >= 0).map(L => `${L.task}|${L.faculty}`));
+  const lectures = pr.lectures.map(L => (fixedTasks.has(`${L.task}|${L.faculty}`) ? { ...L, prevUnit: -1 } : L));
+  const planned = solve({ ...pr, lectures, pin: plan.pin, timeBudgetMs: pr.timeBudgetMs * 0.35 }, onProgress, pr.timeBudgetMs * 0.5);
+  if (planned.stats.placed === planned.stats.total) return planned;
+  // The plan left something out: try without it and keep the better timetable.
+  const plain = solve({ ...pr, timeBudgetMs: pr.timeBudgetMs * 0.5 }, onProgress);
+  return plain.cost < planned.cost ? plain : planned;
+}
+
+function solve(pr: CoreProblem, onProgress?: (p: CoreProgress) => void, polishMs = 0): CoreResult {
   const { P, D, lectures } = pr;
   const N = lectures.length;
   const rand = mulberry32(pr.seed || 1);
   const t0 = Date.now();
-  const polishDeadline = t0 + pr.timeBudgetMs;
+  let polishDeadline = t0 + pr.timeBudgetMs;
   const deadline = t0 + pr.timeBudgetMs * 0.7; // the rest is for fixing late starts
   const searchDeadline = t0 + pr.timeBudgetMs * 0.45;
 
@@ -627,7 +710,21 @@ export function solveCore(pr: CoreProblem, onProgress?: (p: CoreProgress) => voi
   const winner = population.reduce((m, x) => (x.cost < m.cost ? x : m));
   const improved = fromInd(winner);
   localSearch(improved, 2);
-  const finalState = fixLateStarts(improved, polishDeadline);
+  let finalState = fixLateStarts(improved, polishDeadline);
+  if (polishMs > 0) {
+    // Clean-up: small random changes, kept only when the whole timetable gets better (mainly free
+    // periods in the middle). The first-period plan may be reshuffled now, never made worse.
+    pr.pin = undefined;
+    polishDeadline = Date.now() + polishMs;
+    let cost = totalCost(finalState);
+    while (Date.now() < polishDeadline) {
+      const s = fromInd(toInd(finalState));
+      mutate(s, 1 + Math.floor(rand() * 5));
+      localSearch(s, 2);
+      const c = totalCost(s);
+      if (c <= cost && s.placed >= finalState.placed) { finalState = s; cost = c; }
+    }
+  }
   const result = toInd(finalState);
   return {
     period: result.period,

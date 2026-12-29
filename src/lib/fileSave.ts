@@ -3,6 +3,7 @@ import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
+import { isIos } from './pwaInstall';
 
 /**
  * Save a file the same way everywhere:
@@ -13,13 +14,19 @@ import { toast } from 'sonner';
 export const saveFile = async (filename: string, data: Blob | string, mime = 'application/octet-stream') => {
   const blob = typeof data === 'string' ? new Blob([data], { type: mime }) : data;
   if (!Capacitor.isNativePlatform()) {
+    // iPhone home-screen apps can't download files: open the Share sheet (Save to Files, WhatsApp...).
+    const file = new File([blob], filename, { type: blob.type || mime });
+    if (isIos() && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (error) { if (error instanceof DOMException && error.name === 'AbortError') return; }
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000); // slow phones need time to start the download
     return;
   }
   try {

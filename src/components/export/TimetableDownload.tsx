@@ -9,12 +9,12 @@ const TimetableDownload = () => {
   const { timetableEntries, subjects, faculty, classrooms, semesters, conflicts } = useTimetableStore();
   const hasErrors = conflicts.some(conflict => conflict.severity === "error");
 
-  if (timetableEntries.length === 0 || hasErrors) {
+  if (timetableEntries.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] text-center p-8 bg-card rounded-3xl border border-border shadow-sm">
         <FileText className="w-14 h-14 text-muted-foreground/40 mb-4" />
-        <h2 className="text-2xl font-bold mb-2">No conflict-free timetable available</h2>
-        <p className="text-muted-foreground max-w-md">Generate and resolve the timetable first. Downloads are enabled only after a complete conflict-free schedule is ready.</p>
+        <h2 className="text-2xl font-bold mb-2">No timetable yet</h2>
+        <p className="text-muted-foreground max-w-md">Generate the timetable first, then download it here.</p>
       </div>
     );
   }
@@ -25,8 +25,13 @@ const TimetableDownload = () => {
     <div className="space-y-6 animate-fade-in">
       <div>
         <h2 className="section-title">Downloads & Export</h2>
-        <p className="section-subtitle">Download the verified timetable for sharing or printing.</p>
+        <p className="section-subtitle">Download the timetable for sharing or printing.</p>
       </div>
+      {hasErrors && (
+        <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
+          Some lectures are missing or have a problem (see Conflicts). You can still download, but check the timetable before sharing it.
+        </p>
+      )}
       <div className="glass-card rounded-3xl p-8 max-w-2xl">
         <div className="flex items-center gap-4 mb-6">
           <div className="w-14 h-14 rounded-2xl bg-green-500/10 flex items-center justify-center">
@@ -34,7 +39,7 @@ const TimetableDownload = () => {
           </div>
           <div>
             <h3 className="text-xl font-bold">Timetable ready</h3>
-            <p className="text-sm text-muted-foreground">{timetableEntries.length} lectures · zero conflicts</p>
+            <p className="text-sm text-muted-foreground">{timetableEntries.length} lectures{hasErrors ? " · needs a check" : " · no conflicts"}</p>
           </div>
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
