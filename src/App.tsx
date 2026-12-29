@@ -68,6 +68,10 @@ const App = () => {
     let loading = false;
     let saving = false;
     let loadedOnce = false;
+    // A teacher or student used this browser before: their copy lacks private details (emails…),
+    // so the admin must never save it back. The first load replaces it.
+    const COPY_KEY = "ljcca_copy_role";
+    let otherRolesCopy = ![null, "hod"].includes(localStorage.getItem(COPY_KEY));
     let applyingRemote = false;
     let errorToastShown = false;
     let saveTimer: number | undefined;
@@ -101,7 +105,7 @@ const App = () => {
       const remoteLeave = Array.isArray(remote.leaveEntries) ? remote.leaveEntries : [];
       const { collegeConfig, version: _v, ...shared } = remote;
       let data: Parameters<typeof local.hydrateSharedData>[0];
-      if (role === "hod" && pending) {
+      if (role === "hod" && pending && !otherRolesCopy) {
         // HOD's own edits win; only add what others created meanwhile (teacher leave, notifications).
         // (A local "pending" item missing on the server was withdrawn by the teacher — don't bring it back.)
         const remoteReq = Array.isArray(remote.requests) ? remote.requests : [];
@@ -153,13 +157,15 @@ const App = () => {
         version = remote.version ?? 0;
         const remoteEmpty = !remote.collegeConfig?.isConfigured && !remote.faculty.length && !remote.subjects.length
           && !remote.semesters.length && !remote.timetableEntries.length;
-        if (role === "hod" && remoteEmpty && hasLocalData()) {
+        if (role === "hod" && remoteEmpty && hasLocalData() && !otherRolesCopy) {
           // First upload: the server is empty and this HOD device already has the college data.
           pending = true;
         } else {
           applyRemote(remote);
         }
         loadedOnce = true;
+        otherRolesCopy = false;
+        localStorage.setItem(COPY_KEY, role || "");
         if (!pending) setSync("saved", "Up to date");
       } catch (error) {
         setSync("error", "Can't reach the server — retrying…");

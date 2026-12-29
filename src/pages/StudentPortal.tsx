@@ -10,12 +10,12 @@ import {
   MapPin
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, formatTime } from "@/lib/utils";
 import { authAPI, studentsAPI } from "@/lib/api";
 import { useTimetableStore } from "@/store/timetableStore";
 import { notificationsForUser } from "@/lib/notifications";
 import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
-import { dateOfWeekdayThisWeek, lectureStateOn } from "@/lib/dailyStatus";
+import { dateOfWeekdayThisWeek, lectureStateOn, isoDate } from "@/lib/dailyStatus";
 import { NotificationPermissionButton } from "@/lib/liveNotifications";
 import ChangePasswordDialog from "@/components/shared/ChangePasswordDialog";
 import { KeyRound } from "lucide-react";
@@ -128,9 +128,12 @@ const StudentPortal = () => {
     entry.day === todayName
   ).sort((left, right) => left.startTime.localeCompare(right.startTime)), [timetableEntries, studentSemester?.id, studentDivision?.id, todayName, studentProfile?.batch]);
 
-  const nextClass = todayEntries.find((entry) => {
-    return minutesFromTime(entry.endTime) >= now.getHours() * 60 + now.getMinutes();
-  }) || todayEntries[0];
+  // Lectures that really happen today (not cancelled by leave or a holiday).
+  const runningToday = todayEntries.filter((entry) => {
+    const state = lectureStateOn(entry, isoDate(now), { leaves: leaveEntries, substitutions, config: collegeConfig }).state;
+    return state !== "cancelled" && state !== "holiday";
+  });
+  const nextClass = runningToday.find((entry) => minutesFromTime(entry.endTime) > now.getHours() * 60 + now.getMinutes());
   const studentNotifications = notificationsForUser(notifications, authUser, now);
   const mockStudent = {
     rollNumber: studentProfile?.rollNumber || "Profile loading",
@@ -208,7 +211,8 @@ const StudentPortal = () => {
           className="p-4 rounded-xl bg-card shadow-card"
         >
           <p className="text-sm text-muted-foreground">Today's Classes</p>
-          <p className="text-3xl font-bold text-primary">{todayEntries.length}</p>
+          <p className="text-3xl font-bold text-primary">{runningToday.length}</p>
+          {todayEntries.length > runningToday.length && <p className="text-xs font-semibold text-[hsl(350_80%_44%)]">{todayEntries.length - runningToday.length} cancelled today</p>}
         </motion.div>
       </div>
 
@@ -247,13 +251,13 @@ const StudentPortal = () => {
         <p className="text-sm text-muted-foreground mb-2">Next Lecture</p>
         <div className="flex items-center justify-between">
           <div>
-            <p className="font-semibold">{nextClass ? subjects.find((subject) => subject.id === nextClass.subjectId)?.name : "No class scheduled"}</p>
+            <p className="font-semibold">{nextClass ? subjects.find((subject) => subject.id === nextClass.subjectId)?.name : runningToday.length ? "No more classes today" : "No classes today"}</p>
             {/*
             <p className="text-sm text-muted-foreground">CS Lab 1 • 09:00 AM</p>
             */}
             <p className="text-sm text-muted-foreground">
               {nextClass
-                ? `${classrooms.find((room) => room.id === nextClass.classroomId)?.roomNumber || "Room —"} • ${nextClass.startTime}`
+                ? `Room ${classrooms.find((room) => room.id === nextClass.classroomId)?.roomNumber || "—"} • ${formatTime(nextClass.startTime)}`
                 : "Your timetable updates automatically when the college updates it."}
             </p>
           </div>
@@ -369,9 +373,9 @@ const StudentPortal = () => {
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <div>
-          <h2 className="text-xl font-bold">Today's Schedule</h2>
+          <h2 className="text-xl font-bold">{selectedDay === todayName ? "Today's Schedule" : `${selectedDay}'s Schedule`}</h2>
           <p className="text-sm text-muted-foreground">
-            {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+            {new Date(`${dateOfWeekdayThisWeek(selectedDay, now)}T00:00`).toLocaleDateString("en-IN", { weekday: "long", month: "long", day: "numeric" })}
           </p>
         </div>
       </div>
@@ -420,7 +424,8 @@ const StudentPortal = () => {
               )}
             >
               <div className="text-center min-w-16">
-                <p className="font-bold text-lg">{slot.time}</p>
+                <p className="font-bold whitespace-nowrap">{formatTime(slot.time)}</p>
+                <p className="text-xs text-muted-foreground whitespace-nowrap">{formatTime(slot.endTime)}</p>
               </div>
               <div className="flex-1">
                 <p className={cn(

@@ -45,6 +45,14 @@ router.get('/:id', requireUser, async (req, res) => {
     try {
         const { id } = req.params;
 
+        // The admin sees everyone; a student sees only their own profile.
+        if (req.user.role !== 'hod') {
+            const own = await query('SELECT 1 FROM users WHERE id = $1 AND student_id = $2', [req.user.userId, id]);
+            if (own.rowCount === 0) {
+                return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'You can only open your own profile.' } });
+            }
+        }
+
         const result = await query(
             'SELECT * FROM students WHERE id = $1',
             [id]

@@ -52,11 +52,14 @@ const AppShell = () => {
   const { importOpen, importMode, openImport, closeImport } = useUiStore();
   const { isDarkMode, conflicts, currentUser } = useTimetableStore();
   const location = useLocation();
+  const isAdmin = currentUser?.role === "hod";
 
   useEffect(() => {
     if (isDarkMode) document.documentElement.classList.add("dark");
     else document.documentElement.classList.remove("dark");
   }, [isDarkMode]);
+
+  if (currentUser?.role === "student") return <Navigate to="/student" replace />;
 
   return (
     <div className="app-shell min-h-screen bg-background text-foreground flex flex-col lg:flex-row transition-colors duration-300 relative [overflow-x:clip]">
@@ -89,6 +92,8 @@ const AppShell = () => {
                   <Routes>
                     <Route index element={<Navigate to="dashboard" replace />} />
                     <Route path="dashboard" element={currentUser?.role === "faculty" ? <FacultyPortal /> : <DashboardOverview />} />
+                    {/* Admin pages: anyone else goes back to their own home. */}
+                    {isAdmin && <>
                     <Route path="faculty" element={<FacultyManager />} />
                     <Route path="subjects" element={<SubjectManager />} />
                     <Route path="classrooms" element={<ClassroomManager />} />
@@ -97,7 +102,7 @@ const AppShell = () => {
                     <Route path="settings" element={<CollegeSettings />} />
                     <Route path="generator" element={<TimetableGeneratorV2 />} />
                     <Route path="wizard" element={<TimetableWizard />} />
-                    <Route path="timetable" element={currentUser?.role === "faculty" ? <FacultyPortal /> : <TimetableViews />} />
+                    <Route path="timetable" element={<TimetableViews />} />
                     <Route path="conflicts" element={
                       <div className="space-y-6">
                         <div>
@@ -120,10 +125,12 @@ const AppShell = () => {
                     <Route path="requests" element={<Placeholder title="Faculty Requests" desc="Manage leave requests, schedule swaps, and alternative arrangements." />} />
                     <Route path="leave" element={<LeaveSubstitutes />} />
                     <Route path="accounts" element={<PeopleAndLogins />} />
-                    <Route path="me" element={currentUser?.role === "faculty" ? <Navigate to="/app/dashboard?tab=me" replace /> : <AdminMe />} />
-                    <Route path="notifications" element={<NotificationCenter />} />
                     <Route path="reports" element={<WorkloadReport />} />
                     <Route path="downloads" element={<TimetableDownload />} />
+                    </>}
+                    <Route path="me" element={currentUser?.role === "faculty" ? <Navigate to="/app/dashboard?tab=me" replace /> : <AdminMe />} />
+                    <Route path="notifications" element={<NotificationCenter />} />
+                    <Route path="*" element={<Navigate to="/app/dashboard" replace />} />
                   </Routes>
                 </motion.div>
               </AnimatePresence>

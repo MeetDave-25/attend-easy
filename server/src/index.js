@@ -5,6 +5,7 @@ import pool from './config/database.js';
 
 import authRouter from './routes/auth.js';
 import studentsRouter from './routes/students.js';
+import { requireHod, requireUser } from './lib/authMiddleware.js';
 import subjectsRouter from './routes/subjects.js';
 import attendanceRouter from './routes/attendance.js';
 import marksRouter from './routes/marks.js';
@@ -78,9 +79,10 @@ app.get('/health', async (req, res) => {
 
 app.use('/api/auth', authRouter);
 app.use('/api/students', studentsRouter);
-app.use('/api/subjects', subjectsRouter);
-app.use('/api/attendance', attendanceRouter);
-app.use('/api/marks', marksRouter);
+// Direct data routes: admin only (the app itself uses /api/sync).
+app.use('/api/subjects', requireUser, requireHod, subjectsRouter);
+app.use('/api/attendance', requireUser, requireHod, attendanceRouter);
+app.use('/api/marks', requireUser, requireHod, marksRouter);
 app.use('/api/sync', syncRouter);
 
 app.get('/', (req, res) => {

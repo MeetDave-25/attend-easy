@@ -193,9 +193,31 @@ const syncErrorMessage = (error) => {
     return `Failed to save shared workspace${error?.code ? ` (${error.code})` : ''}.`;
 };
 
+/** Teachers and students get the timetable, but not other people's private details. */
+export const forRole = (data, user) => {
+    if (user?.role === 'hod') return data;
+    const publicLeave = ({ id, facultyId, date, status }) => ({ id, facultyId, date, status, reason: 'Leave' });
+    const isMe = (x) => user?.role === 'faculty' && x.facultyId && x.facultyId === user.facultyId;
+    return {
+        ...data,
+        faculty: data.faculty.map((f) => {
+            if (user?.role === 'faculty' && f.id === user.facultyId) return f;
+            const { phone, ...rest } = f;
+            return { ...rest, email: '' };
+        }),
+        leaveEntries: data.leaveEntries.filter((l) => l && (isMe(l) || l.status === 'approved')).map((l) => (isMe(l) ? l : publicLeave(l))),
+        requests: data.requests.filter((r) => r && isMe(r)),
+        notifications: data.notifications.filter((n) => n.forRole === 'all' || n.forRole === user?.role),
+    };
+};
+
 // Load the shared college workspace for a new device/browser.
 router.get('/', requireSyncUser, async (req, res) => {
     try {
+        if (req.user.role === 'faculty') {
+            const me = await pool.query('SELECT faculty_id FROM users WHERE id = $1', [req.user.userId]);
+            req.user.facultyId = me.rows[0]?.faculty_id;
+        }
         await ensureNotificationsTable(pool);
         await ensureExtras(pool);
         const [
@@ -228,9 +250,7 @@ router.get('/', requireSyncUser, async (req, res) => {
             divisions: divisions.filter(division => division.semesterId === semester.id),
         }));
 
-        res.json({
-            success: true,
-            data: {
+        const data = {
                 faculty: withExtra(facultyRes.rows),
                 subjects: withExtra(subjectsRes.rows),
                 classrooms: withExtra(classroomsRes.rows),
@@ -243,8 +263,8 @@ router.get('/', requireSyncUser, async (req, res) => {
                 substitutions: Array.isArray(extras.substitutions) ? extras.substitutions : [],
                 requests: Array.isArray(extras.requests) ? extras.requests : [],
                 version: Number(extras.version) || 0,
-            },
-        });
+        };
+        res.json({ success: true, data: forRole(data, req.user) });
     } catch (error) {
         console.error('Error fetching sync data:', error);
         res.status(500).json({ success: false, error: { message: 'Failed to load shared workspace' } });

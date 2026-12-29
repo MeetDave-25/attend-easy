@@ -93,7 +93,12 @@ const FacultyPortal = () => {
     const subject = subjects.find((s) => s.id === entry.subjectId);
     const room = classrooms.find((r) => r.id === entry.classroomId);
     const semester = semesters.find((s) => s.id === entry.semesterId);
-    const division = semester?.divisions.find((d) => d.id === entry.divisionId);
+    // A combined lecture is stored once per division: show them all ("A+B").
+    const ids = new Set(entry.groupKey
+      ? timetableEntries.filter((e) => e.groupKey === entry.groupKey && e.startTime === entry.startTime && e.day === entry.day).map((e) => e.divisionId)
+      : [entry.divisionId]);
+    const names = semester?.divisions.filter((d) => ids.has(d.id)).map((d) => d.name) || [];
+    const division = names.length ? { name: names.join("+") } : undefined;
     return { subject, room, semester, division };
   };
 
