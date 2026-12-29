@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, ImageDown, Printer } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileSpreadsheet, ImageDown, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,7 @@ import { useTimetableStore } from "@/store/timetableStore";
 import { BRAND } from "@/components/shared/Brand";
 import { buildSheet, sheetPng, sheetsHtml, sheetSvg } from "@/lib/collegeSheet";
 import { dateOfWeekdayThisWeek, isoDate, weekdayOf } from "@/lib/dailyStatus";
+import { dailyExcel } from "@/lib/timetableExcel";
 import { printHtml, saveFile } from "@/lib/fileSave";
 
 const shift = (iso: string, days: number) => { const d = new Date(`${iso}T00:00`); d.setDate(d.getDate() + days); return isoDate(d); };
@@ -32,8 +33,14 @@ const CollegeSheet = () => {
     try { await saveFile(`timetable-${weekdayOf(date).toLowerCase()}-${date}.png`, await sheetPng(model), "image/png"); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Could not create the image"); }
   };
+  const weekModels = () => working.map(d => buildSheet(data, dateOfWeekdayThisWeek(d, new Date(`${date}T00:00`)), names));
+  /** All days of the week, one tab each, opening on the chosen day. */
+  const downloadExcel = async () => {
+    try { await saveFile(`daily-timetable-${date}.xlsx`, dailyExcel(weekModels(), Math.max(0, working.indexOf(weekdayOf(date))))); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Could not create the Excel file"); }
+  };
   const print = async (week: boolean) => {
-    const models = week ? working.map(d => buildSheet(data, dateOfWeekdayThisWeek(d, new Date(`${date}T00:00`)), names)) : [model];
+    const models = week ? weekModels() : [model];
     if (!(await printHtml(sheetsHtml(models, "Class Timetable"), `timetable-${week ? "week" : date}`))) toast.error("Allow pop-ups to print");
   };
 
@@ -46,6 +53,7 @@ const CollegeSheet = () => {
           <Button variant="outline" size="icon" onClick={() => setDate(step(date, 1))} aria-label="Next day"><ChevronRight className="h-4 w-4" /></Button>
         </div>
         <Button onClick={() => void downloadImage()} className="gap-2"><ImageDown className="h-4 w-4" /> Download image</Button>
+        <Button variant="outline" onClick={() => void downloadExcel()} className="gap-2"><FileSpreadsheet className="h-4 w-4" /> Download Excel</Button>
         <Button variant="outline" onClick={() => void print(false)} className="gap-2"><Printer className="h-4 w-4" /> Print this day</Button>
         <Button variant="outline" onClick={() => void print(true)} className="gap-2"><Printer className="h-4 w-4" /> Print full week</Button>
       </div>

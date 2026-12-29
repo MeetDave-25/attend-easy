@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { FileDown, ImageDown } from "lucide-react";
+import { FileDown, FileSpreadsheet, ImageDown } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { useTimetableStore } from "@/store/timetableStore";
 import { BRAND } from "@/components/shared/Brand";
 import { buildWeek, defaultTerm, weekPdf, weekPng, weekSvg } from "@/lib/weeklySheet";
+import { weekExcel } from "@/lib/timetableExcel";
 import { saveFile } from "@/lib/fileSave";
 
 const TERM_KEY = "ljcca_timetable_term";
@@ -22,10 +23,11 @@ const WeeklySheet = () => {
     [config, timeSlots, semesters, subjects, classrooms, faculty, entries, college, term]);
   const { svg } = useMemo(() => weekSvg(model), [model]);
 
-  const download = async (kind: "pdf" | "png") => {
+  const download = async (kind: "pdf" | "png" | "xlsx") => {
     setBusy(true);
     try {
-      await saveFile(`weekly-timetable.${kind}`, kind === "pdf" ? await weekPdf(model) : await weekPng(model), kind === "pdf" ? "application/pdf" : "image/png");
+      const file = kind === "pdf" ? await weekPdf(model) : kind === "png" ? await weekPng(model) : weekExcel(model);
+      await saveFile(`weekly-timetable.${kind}`, file, file.type);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not create the file"); }
     finally { setBusy(false); }
   };
@@ -38,6 +40,7 @@ const WeeklySheet = () => {
           <Input id="sheet-term" value={term} maxLength={40} className="w-56" onChange={e => { setTerm(e.target.value); localStorage.setItem(TERM_KEY, e.target.value); }} />
         </div>
         <Button onClick={() => void download("pdf")} disabled={busy} className="gap-2"><FileDown className="h-4 w-4" /> Download PDF</Button>
+        <Button variant="outline" onClick={() => void download("xlsx")} disabled={busy} className="gap-2"><FileSpreadsheet className="h-4 w-4" /> Download Excel</Button>
         <Button variant="outline" onClick={() => void download("png")} disabled={busy} className="gap-2"><ImageDown className="h-4 w-4" /> Download image</Button>
       </div>
       <div className="overflow-x-auto rounded-2xl border border-border bg-white">
