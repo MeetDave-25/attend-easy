@@ -88,9 +88,10 @@ const W = {
   UNPLACED: 100_000,
   // Every class starts with the first period, has no free period in the middle, and similar
   // days through the week (22 lectures = 4,4,4,4,3,3 — not 5,5,2…).
-  EMPTY_DAY: 4000,
+  EMPTY_DAY: 12000,
+  SINGLE_DAY: 7000,   // a class coming for just one lecture
   NOT_FIRST: 2500,
-  GAP: 600,
+  GAP: 4000,          // free period between two lectures
   LATE: 60,
   EVEN: 90,
   OVER_TARGET_DAY: 35,
@@ -308,8 +309,9 @@ function solve(pr: CoreProblem, onProgress?: (p: CoreProgress) => void, polishMs
     const gaps = (last - first + 1) - cnt;
     const over = Math.max(0, cnt - pr.grpTarget[g]);
     const late = Math.max(0, first - Math.max(0, firstAllowed));
+    const single = cnt === 1 && pr.grpTarget[g] >= 2 ? W.SINGLE_DAY : 0;
     // cnt² is smallest over the week when the days are equal.
-    return gaps * W.GAP + (late > 0 ? W.NOT_FIRST : 0) + late * W.LATE + over * W.OVER_TARGET_DAY + cnt * cnt * W.EVEN;
+    return single + gaps * W.GAP + (late > 0 ? W.NOT_FIRST : 0) + late * W.LATE + over * W.OVER_TARGET_DAY + cnt * cnt * W.EVEN;
   };
   const facDayCost = (s: State, f: number, d: number) => {
     const start = pr.dayStart[d], len = pr.dayLen[d];
@@ -588,26 +590,30 @@ function solve(pr: CoreProblem, onProgress?: (p: CoreProgress) => void, polishMs
   };
 
   /**
-   * Last polish: a class that starts late on some day. Force one of its lectures into the first
-   * period, move whatever was in the way (same teacher, room or class) elsewhere, and keep the
-   * result only when the whole timetable got better.
+   * Last polish: a class-day that starts late, has a free period in the middle, has only one
+   * lecture or none. Force one of the class's lectures into the missing period, move whatever was
+   * in the way (same teacher, room or class) elsewhere, and keep the result only when the whole
+   * timetable got better.
    */
-  const fixLateStarts = (input: State, until: number): State => {
+  const fixClassDays = (input: State, until: number): State => {
     let best = input;
     let bestCost = totalCost(best);
     const copy = (from: State) => { const c = new State(pr); for (let l = 0; l < N; l++) if (from.period[l] >= 0) c.place(l, from.period[l], from.roomOf[l]); return c; };
-    const late = (s: State) => {
+    /** Periods that should hold a lecture of this class but do not. */
+    const missing = (s: State) => {
       const out: [number, number][] = [];
       for (let g = 0; g < pr.nGroup; g++) for (let d = 0; d < D; d++) {
-        if (s.grpDay[g * D + d] === 0) continue;
-        let p = pr.dayStart[d];
-        while (p < pr.dayStart[d] + pr.dayLen[d] && !pr.grpAllowed[g * P + p]) p++;
-        if (p < pr.dayStart[d] + pr.dayLen[d] && !s.grp[g * P + p]) out.push([g, p]);
+        const allowed: number[] = [];
+        for (let p = pr.dayStart[d]; p < pr.dayStart[d] + pr.dayLen[d]; p++) if (pr.grpAllowed[g * P + p]) allowed.push(p);
+        if (allowed.length === 0) continue;
+        const cnt = s.grpDay[g * D + d];
+        const want = Math.min(Math.max(cnt, pr.grpTarget[g] >= 2 ? 2 : 1), allowed.length);
+        for (let i = 0; i < want; i++) if (!s.grp[g * P + allowed[i]]) out.push([g, allowed[i]]);
       }
       return out;
     };
     while (Date.now() < until) {
-      const targets = late(best);
+      const targets = missing(best);
       if (targets.length === 0) break;
       const [g, p] = targets[Math.floor(rand() * targets.length)];
       const options = byGrp[g].filter(l => best.period[l] >= 0 && pr.facAllowed[lectures[l].faculty * P + p]);
@@ -710,7 +716,7 @@ function solve(pr: CoreProblem, onProgress?: (p: CoreProgress) => void, polishMs
   const winner = population.reduce((m, x) => (x.cost < m.cost ? x : m));
   const improved = fromInd(winner);
   localSearch(improved, 2);
-  let finalState = fixLateStarts(improved, polishDeadline);
+  let finalState = fixClassDays(improved, polishDeadline);
   if (polishMs > 0) {
     // Clean-up: small random changes, kept only when the whole timetable gets better (mainly free
     // periods in the middle). The first-period plan may be reshuffled now, never made worse.
@@ -718,6 +724,10 @@ function solve(pr: CoreProblem, onProgress?: (p: CoreProgress) => void, polishMs
     polishDeadline = Date.now() + polishMs;
     let cost = totalCost(finalState);
     while (Date.now() < polishDeadline) {
+      if (rand() < 0.5) {
+        finalState = fixClassDays(finalState, Math.min(polishDeadline, Date.now() + 250));
+        cost = totalCost(finalState);
+      }
       const s = fromInd(toInd(finalState));
       mutate(s, 1 + Math.floor(rand() * 5));
       localSearch(s, 2);

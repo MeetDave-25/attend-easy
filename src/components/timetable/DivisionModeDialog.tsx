@@ -3,7 +3,8 @@ import { AlertTriangle, CheckCircle2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTimetableStore } from "@/store/timetableStore";
-import { firstPeriodShortage, splitSemesters, type DivisionMode } from "@/lib/divisionMode";
+import { firstPeriodShortage, mustStayCombined, splitSemesters, type DivisionMode } from "@/lib/divisionMode";
+import { nameWithAlias } from "@/lib/shortName";
 import { cn, formatTime } from "@/lib/utils";
 
 const OPTIONS: { value: DivisionMode; label: string; hint: string }[] = [
@@ -31,11 +32,17 @@ const DivisionModeDialog = ({ open, onOpenChange, onConfirm }: { open: boolean; 
 
   const shortage = firstPeriodShortage(modes, semesters, faculty, timeSlots, collegeConfig);
 
+  const keepTogether = open ? mustStayCombined(modes, semesters, subjects, faculty, timeSlots, collegeConfig) : [];
+
   const confirm = () => {
+    const keep = new Set(keepTogether.map(s => s.id));
     for (const { semester, subjects: list } of split) {
       const mode = modes[semester.id];
       if (mode === "custom") continue;
-      list.filter(s => Boolean(s.combined) !== (mode === "combined")).forEach(s => updateSubject(s.id, { combined: mode === "combined" }));
+      for (const s of list) {
+        const combined = mode === "combined" || keep.has(s.id);
+        if (Boolean(s.combined) !== combined) updateSubject(s.id, { combined });
+      }
     }
     onConfirm();
   };
@@ -63,6 +70,11 @@ const DivisionModeDialog = ({ open, onOpenChange, onConfirm }: { open: boolean; 
               <p className="mt-1.5 text-xs text-muted-foreground">{OPTIONS.find(o => o.value === modes[semester.id])?.hint}</p>
             </div>
           ))}
+          {keepTogether.length > 0 && (
+            <p className="rounded-xl border border-border p-3 text-xs text-muted-foreground">
+              <strong className="text-foreground">Stays combined:</strong> {keepTogether.map(s => nameWithAlias(s)).join(", ")}. The teacher does not have enough time to teach it separately to every division.
+            </p>
+          )}
           {shortage.days.length > 0 ? (
             <p className="flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
               <AlertTriangle className="h-4 w-4 shrink-0" />
