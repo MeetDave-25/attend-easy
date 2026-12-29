@@ -11,6 +11,7 @@ import { InstallAppRow } from "@/components/shared/InstallApp";
 import { Group, ProfileCard, Row } from "@/components/shared/MeKit";
 import { facultyAttendanceOn, isoDate } from "@/lib/dailyStatus";
 import { notificationsForUser } from "@/lib/notifications";
+import { publishState } from "@/lib/publish";
 
 /** Admin (HOD) "Me": profile + college at a glance + shortcuts + account. Phone-app style. */
 const AdminMe = () => {
@@ -26,7 +27,7 @@ const AdminMe = () => {
     + requests.filter(r => r.status === "pending" && r.type !== "leave").length;
   const absentToday = facultyAttendanceOn(faculty, isoDate(new Date()), leaveEntries).filter(a => !a.present).length;
   const clashes = conflicts.filter(c => c.severity === "error").length;
-  const published = timetableEntries.some(e => e.isPublished);
+  const published = publishState(timetableEntries, useTimetableStore(s => s.publishInfo));
   const unread = notificationsForUser(notifications, currentUser).filter(n => !n.isRead).length;
 
   const logout = () => { useTimetableStore.getState().setCurrentUser(null); authAPI.logout(); };
@@ -51,7 +52,7 @@ const AdminMe = () => {
         <Row icon={UserCheck} label="Teachers on leave today" to="/app/leave"
           sub={absentToday ? `${absentToday} absent — arrange substitutes` : "Everyone present"} />
         <Row icon={CalendarDays} label="Timetable" to="/app/timetable"
-          sub={weekly === 0 ? "Not generated yet" : `${weekly} lectures a week · ${published ? "published" : "draft"}${clashes ? ` · ${clashes} clash${clashes === 1 ? "" : "es"}` : " · no clashes"}`} />
+          sub={weekly === 0 ? "Not generated yet" : `${weekly} lectures a week · ${published === "published" ? "published" : published === "changed" ? "unpublished changes" : "draft"}${clashes ? ` · ${clashes} clash${clashes === 1 ? "" : "es"}` : " · no clashes"}`} />
         <Row icon={Bell} label="Notifications" to="/app/notifications" badge={unread} sub="Announcements and updates" />
       </Group>
 

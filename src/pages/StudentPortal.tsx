@@ -202,6 +202,12 @@ const StudentPortal = () => {
         </div>
       </div>
 
+      {timetableEntries.length === 0 && (
+        <p role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
+          <strong>The timetable is not published yet.</strong> It will appear here as soon as the college publishes it.
+        </p>
+      )}
+
       {/* Today's timetable summary */}
       <div className="grid grid-cols-1 gap-4">
         <motion.div

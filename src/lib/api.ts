@@ -1,5 +1,6 @@
 import axios, { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { Classroom, CollegeConfig, Faculty, LeaveEntry, Notification, Request, Semester, Subject, Substitution, TimeSlot, TimetableEntry } from '@/types';
+import type { PublishInfo } from './publish';
 
 const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim();
 const defaultApiOrigin = import.meta.env.DEV ? 'http://localhost:3000' : window.location.origin;
@@ -360,6 +361,7 @@ export const syncAPI = {
             substitutions?: Substitution[];
             requests?: Request[];
             version?: number;
+            publishInfo?: PublishInfo | null;
         }>>('/sync', { timeout: SYNC_TIMEOUT_MS }));
         return response.data;
     },
@@ -382,6 +384,13 @@ export const syncAPI = {
         const response = await retrySharedRequest(() => api.post<unknown, ApiEnvelope<{ version: number } | null>>('/sync', state, { timeout: SYNC_TIMEOUT_MS }));
         return response.data;
     },
+
+    /** Admin: show the saved draft (these lectures) to teachers and students. */
+    publish: async (keys: string[]) => {
+        const response = await api.post<unknown, ApiEnvelope<PublishInfo>>('/sync/publish', { keys }, { timeout: SYNC_TIMEOUT_MS });
+        return response.data;
+    },
+    unpublish: async () => { await api.post('/sync/unpublish', {}, { timeout: SYNC_TIMEOUT_MS }); },
 
     /** Teacher: send only my own changes (new applications/requests, withdrawals) + notifications I created. */
     savePersonal: async (data: {

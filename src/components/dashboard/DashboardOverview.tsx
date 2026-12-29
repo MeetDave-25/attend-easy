@@ -1,3 +1,4 @@
+import { publishState } from "@/lib/publish";
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useTimetableStore } from "@/store/timetableStore";
@@ -20,7 +21,8 @@ const fade = {
 const DashboardOverview = () => {
   const navigate = useNavigate();
   const openImport = useUiStore((s) => s.openImport);
-  const { faculty, subjects, classrooms, semesters, timetableEntries, conflicts, isPublished, currentUser, leaveEntries, substitutions } = useTimetableStore();
+  const { faculty, subjects, classrooms, semesters, timetableEntries, conflicts, publishInfo, currentUser, leaveEntries, substitutions } = useTimetableStore();
+  const published = publishState(timetableEntries, publishInfo);
   const { steps, doneCount, total, nextStep, allDone } = useSetupSteps();
 
   const errorConflicts = conflicts.filter((c) => c.severity === "error").length;
@@ -60,7 +62,7 @@ const DashboardOverview = () => {
             ) : (
               <p className="text-white/80 mt-3">
                 {hasTimetable
-                  ? `Your timetable has ${timetableEntries.length} lectures${isPublished ? " and is published" : " (draft)"}.`
+                  ? `Your timetable has ${timetableEntries.length} lectures${published === "published" ? " and is published" : published === "changed" ? ", with changes not published yet" : ". It is a draft: publish it so teachers and students can see it"}.`
                   : "Your college data is ready. Generate a clash-free timetable now."}
               </p>
             )}
@@ -175,8 +177,8 @@ const DashboardOverview = () => {
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold flex items-center gap-2"><Calendar className="w-4 h-4 text-primary" /> Timetable</span>
               <span className={cn("text-xs px-2 py-0.5 rounded-full font-semibold",
-                hasTimetable ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400" : "bg-muted text-muted-foreground")}>
-                {hasTimetable ? (isPublished ? "Published" : "Draft") : "Not generated"}
+                hasTimetable && published !== "published" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300" : hasTimetable ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400" : "bg-muted text-muted-foreground")}>
+                {hasTimetable ? (published === "published" ? "Published" : published === "changed" ? "Not published: changes" : "Draft") : "Not generated"}
               </span>
             </div>
             <p className="text-xs text-muted-foreground mt-1">

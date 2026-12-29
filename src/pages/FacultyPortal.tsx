@@ -258,6 +258,12 @@ const FacultyPortal = () => {
         </div>
       </section>
 
+      {me && timetableEntries.length === 0 && (
+        <p role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
+          <strong>The timetable is not published yet.</strong> It will appear here as soon as the college publishes it.
+        </p>
+      )}
+
       {!me ? (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-700 dark:text-amber-300">
           Your login is not linked to a faculty record. Ask the HOD to use the same email address as your faculty profile.

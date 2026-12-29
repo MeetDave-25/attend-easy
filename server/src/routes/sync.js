@@ -2,6 +2,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import pool from '../config/database.js';
 import { ensureFacultyLogins } from '../lib/accounts.js';
+import { entryKey, makeSnapshot, sameTimetable, withPublished } from '../lib/publish.js';
 
 const router = express.Router();
 
@@ -211,6 +212,55 @@ export const forRole = (data, user) => {
     };
 };
 
+/** The whole workspace (draft) from the tables, plus the published copy. */
+const loadWorkspace = async () => {
+    const [
+        facultyRes,
+        subjectsRes,
+        classroomsRes,
+        semestersRes,
+        divisionsRes,
+        timeSlotsRes,
+        timetableEntriesRes,
+        collegeConfigRes,
+        notificationsRes,
+    ] = await Promise.all([
+        pool.query('SELECT * FROM faculty ORDER BY name'),
+        pool.query('SELECT * FROM subjects ORDER BY semester, division, name'),
+        pool.query('SELECT * FROM classrooms ORDER BY room_number'),
+        pool.query('SELECT * FROM semesters ORDER BY number'),
+        pool.query('SELECT * FROM divisions ORDER BY semester_id, name'),
+        pool.query('SELECT * FROM time_slots ORDER BY day, order_idx, start_time'),
+        pool.query('SELECT * FROM timetable_entries ORDER BY day, start_time'),
+        pool.query('SELECT * FROM college_config LIMIT 1'),
+        pool.query('SELECT * FROM notifications ORDER BY created_at DESC'),
+    ]);
+    const extrasRes = await pool.query('SELECT key, data FROM workspace_extras');
+    const extras = Object.fromEntries(extrasRes.rows.map((row) => [row.key, row.data]));
+
+    const divisions = withExtra(divisionsRes.rows);
+    const semesters = toCamel(semestersRes.rows).map(semester => ({
+        ...semester,
+        divisions: divisions.filter(division => division.semesterId === semester.id),
+    }));
+
+    const data = {
+            faculty: withExtra(facultyRes.rows),
+            subjects: withExtra(subjectsRes.rows),
+            classrooms: withExtra(classroomsRes.rows),
+            semesters,
+            timeSlots: toCamel(timeSlotsRes.rows),
+            timetableEntries: withExtra(timetableEntriesRes.rows),
+            notifications: toCamel(notificationsRes.rows),
+            collegeConfig: withExtra(collegeConfigRes.rows)[0] || null,
+            leaveEntries: Array.isArray(extras.leaveEntries) ? extras.leaveEntries : [],
+            substitutions: Array.isArray(extras.substitutions) ? extras.substitutions : [],
+            requests: Array.isArray(extras.requests) ? extras.requests : [],
+            version: Number(extras.version) || 0,
+    };
+    return { data, published: extras.published };
+};
+
 // Load the shared college workspace for a new device/browser.
 router.get('/', requireSyncUser, async (req, res) => {
     try {
@@ -220,54 +270,53 @@ router.get('/', requireSyncUser, async (req, res) => {
         }
         await ensureNotificationsTable(pool);
         await ensureExtras(pool);
-        const [
-            facultyRes,
-            subjectsRes,
-            classroomsRes,
-            semestersRes,
-            divisionsRes,
-            timeSlotsRes,
-            timetableEntriesRes,
-            collegeConfigRes,
-            notificationsRes,
-        ] = await Promise.all([
-            pool.query('SELECT * FROM faculty ORDER BY name'),
-            pool.query('SELECT * FROM subjects ORDER BY semester, division, name'),
-            pool.query('SELECT * FROM classrooms ORDER BY room_number'),
-            pool.query('SELECT * FROM semesters ORDER BY number'),
-            pool.query('SELECT * FROM divisions ORDER BY semester_id, name'),
-            pool.query('SELECT * FROM time_slots ORDER BY day, order_idx, start_time'),
-            pool.query('SELECT * FROM timetable_entries ORDER BY day, start_time'),
-            pool.query('SELECT * FROM college_config LIMIT 1'),
-            pool.query('SELECT * FROM notifications ORDER BY created_at DESC'),
-        ]);
-        const extrasRes = await pool.query('SELECT key, data FROM workspace_extras');
-        const extras = Object.fromEntries(extrasRes.rows.map((row) => [row.key, row.data]));
-
-        const divisions = withExtra(divisionsRes.rows);
-        const semesters = toCamel(semestersRes.rows).map(semester => ({
-            ...semester,
-            divisions: divisions.filter(division => division.semesterId === semester.id),
-        }));
-
-        const data = {
-                faculty: withExtra(facultyRes.rows),
-                subjects: withExtra(subjectsRes.rows),
-                classrooms: withExtra(classroomsRes.rows),
-                semesters,
-                timeSlots: toCamel(timeSlotsRes.rows),
-                timetableEntries: withExtra(timetableEntriesRes.rows),
-                notifications: toCamel(notificationsRes.rows),
-                collegeConfig: withExtra(collegeConfigRes.rows)[0] || null,
-                leaveEntries: Array.isArray(extras.leaveEntries) ? extras.leaveEntries : [],
-                substitutions: Array.isArray(extras.substitutions) ? extras.substitutions : [],
-                requests: Array.isArray(extras.requests) ? extras.requests : [],
-                version: Number(extras.version) || 0,
-        };
-        res.json({ success: true, data: forRole(data, req.user) });
+        const { data, published } = await loadWorkspace();
+        // Readers get the published copy only; private details are removed for them.
+        res.json({ success: true, data: withPublished(forRole(data, req.user), published, req.user.role) });
     } catch (error) {
         console.error('Error fetching sync data:', error);
         res.status(500).json({ success: false, error: { message: 'Failed to load shared workspace' } });
+    }
+});
+
+const requireAdmin = (req, res, next) => (req.user?.role === 'hod' ? next()
+    : res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Only the admin can publish the timetable.' } }));
+
+// Publish: freeze the saved draft as what teachers and students see. The app sends the lectures the
+// admin is looking at, so an unsaved or outdated screen can never publish something else.
+router.post('/publish', requireSyncUser, requireAdmin, async (req, res) => {
+    try {
+        await ensureNotificationsTable(pool);
+        await ensureExtras(pool);
+        const { data } = await loadWorkspace();
+        if (data.timetableEntries.length === 0) {
+            return res.status(400).json({ success: false, error: { code: 'EMPTY', message: 'There is no timetable to publish yet.' } });
+        }
+        const keys = data.timetableEntries.map(entryKey);
+        if (!Array.isArray(req.body?.keys) || !sameTimetable(req.body.keys.map(String), keys)) {
+            return res.status(409).json({ success: false, error: { code: 'OUT_OF_DATE', message: 'The saved timetable is different from the one on your screen. Wait for "Saved", then publish again.' } });
+        }
+        const snapshot = makeSnapshot(data);
+        await pool.query(
+            `INSERT INTO workspace_extras (key, data, updated_at) VALUES ('published', $1, NOW())
+             ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+            [json(snapshot)]
+        );
+        res.json({ success: true, data: { at: snapshot.at, keys } });
+    } catch (error) {
+        console.error('Publish error:', error);
+        res.status(500).json({ success: false, error: { code: 'PUBLISH_ERROR', message: 'Could not publish the timetable.' } });
+    }
+});
+
+router.post('/unpublish', requireSyncUser, requireAdmin, async (req, res) => {
+    try {
+        await ensureExtras(pool);
+        await pool.query("DELETE FROM workspace_extras WHERE key = 'published'");
+        res.json({ success: true, data: null });
+    } catch (error) {
+        console.error('Unpublish error:', error);
+        res.status(500).json({ success: false, error: { code: 'PUBLISH_ERROR', message: 'Could not unpublish the timetable.' } });
     }
 });
 

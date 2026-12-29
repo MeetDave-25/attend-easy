@@ -1,3 +1,4 @@
+import type { PublishInfo } from '@/lib/publish';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
@@ -26,7 +27,8 @@ interface TimetableState {
 
   // Timetable
   timetableEntries: TimetableEntry[];
-  isPublished: boolean;
+  /** What teachers and students see now (null = nothing published). */
+  publishInfo: PublishInfo | null;
   generationResult: GenerationResult | null;
 
   // Conflicts
@@ -93,12 +95,12 @@ interface TimetableState {
   /** Moves a lecture only if it creates no clash; returns why not otherwise. */
   moveTimetableEntry: (entryId: string, newDay: string, newTimeSlotId: string) => { ok: boolean; reason?: string };
   deleteTimetableEntry: (id: string) => void;
-  publishTimetable: () => void;
-  unpublishTimetable: () => void;
+  setPublishInfo: (info: PublishInfo | null) => void;
   setGenerationResult: (result: GenerationResult | null) => void;
   setIsGenerating: (val: boolean) => void;
   setConflicts: (conflicts: Conflict[]) => void;
   hydrateSharedData: (data: {
+    publishInfo?: PublishInfo | null;
     collegeConfig?: CollegeConfig;
     faculty?: Faculty[];
     subjects?: Subject[];
@@ -169,7 +171,7 @@ export const useTimetableStore = create<TimetableState>()(
       semesters: [],
       timeSlots: [],
       timetableEntries: [],
-      isPublished: false,
+      publishInfo: null,
       generationResult: null,
       conflicts: [],
       requests: [],
@@ -313,16 +315,7 @@ export const useTimetableStore = create<TimetableState>()(
       },
       deleteTimetableEntry: (id) =>
         set((s) => ({ timetableEntries: s.timetableEntries.filter((e) => e.id !== id) })),
-      publishTimetable: () => {
-        set({ isPublished: true });
-        get().addNotification({
-          type: 'timetable_published',
-          title: 'Timetable Published',
-          message: 'The timetable has been published successfully.',
-          forRole: 'all',
-        });
-      },
-      unpublishTimetable: () => set({ isPublished: false }),
+      setPublishInfo: (info) => set({ publishInfo: info }),
       setGenerationResult: (result) => set({ generationResult: result }),
       setIsGenerating: (val) => set({ isGenerating: val }),
       setConflicts: (conflicts) => set({ conflicts }),
@@ -349,6 +342,7 @@ export const useTimetableStore = create<TimetableState>()(
         ...(Array.isArray(data.leaveEntries) ? { leaveEntries: data.leaveEntries } : {}),
         ...(Array.isArray(data.substitutions) ? { substitutions: data.substitutions } : {}),
         ...(Array.isArray(data.requests) ? { requests: data.requests } : {}),
+        ...(data.publishInfo !== undefined ? { publishInfo: data.publishInfo } : {}),
         generationResult: null,
         conflicts: [],
       })),
@@ -504,7 +498,7 @@ export const useTimetableStore = create<TimetableState>()(
         semesters: state.semesters,
         timeSlots: state.timeSlots,
         timetableEntries: state.timetableEntries,
-        isPublished: state.isPublished,
+        publishInfo: state.publishInfo,
         requests: state.requests,
         leaveEntries: state.leaveEntries,
         substitutions: state.substitutions,

@@ -22,6 +22,7 @@ import { generateId } from "@/lib/utils";
 import { teacherShare } from "@/lib/subjectTeachers";
 import DivisionCoverageAlert from "@/components/shared/DivisionCoverageAlert";
 import DivisionModeDialog from "./DivisionModeDialog";
+import PublishBar from "./PublishBar";
 import { splitSemesters } from "@/lib/divisionMode";
 
 const cleanDivisionName = (value: string | undefined) => String(value || "")
@@ -227,13 +228,7 @@ const TimetableGeneratorV2 = () => {
         if (result.success) {
           setSelectedSemester("all");
           setSelectedDivision("all");
-          addNotification({
-            type: "timetable_published",
-            title: "Timetable updated",
-            message: "A new conflict-free timetable is now available. Open your schedule to see your current classes.",
-            forRole: "all",
-          });
-          toast.success(`Timetable ready: ${result.stats.totalEntries} lectures, no clashes.`);
+          toast.success(`Timetable ready: ${result.stats.totalEntries} lectures, no clashes.`, { description: "It is a draft. Press Publish when teachers and students should see it." });
         } else {
           toast.warning(`Timetable created with ${result.stats.totalEntries} lectures. A few things need your attention.`);
         }
@@ -296,6 +291,7 @@ const TimetableGeneratorV2 = () => {
     const autoVisiting = (r.autoAssignments || []).length - autoPermanent;
     return (
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 max-w-5xl mx-auto">
+        <PublishBar />
         <div className="bg-card border border-border rounded-2xl p-6 md:p-8 space-y-6">
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
             <div className="flex items-center gap-3">
