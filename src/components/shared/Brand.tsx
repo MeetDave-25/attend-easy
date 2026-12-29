@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 export const BRAND = {
   short: "LJCCA",
   full: "LJ College of Computer Applications (LJCCA)",
+  sheetTitle: "L.J. College of Computer Application",
   programme: "BCA",
   app: "LJCCA Smart Timetable",
   tagline: "Timetable · Attendance · Campus",

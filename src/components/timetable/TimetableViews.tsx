@@ -6,6 +6,7 @@ import { Download, Printer } from "lucide-react";
 import TimetableGrid from "./TimetableGrid";
 import CollegeDailyTimetable from "./CollegeDailyTimetable";
 import CollegeSheet from "./CollegeSheet";
+import WeeklySheet from "./WeeklySheet";
 import { downloadTimetableCsv } from "@/lib/timetableExport";
 import { DndProvider } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
@@ -18,7 +19,9 @@ const TimetableViews = () => {
     selectedDivisionId, setSelectedDivision,
   } = useTimetableStore();
   const [selectedFacultyId, setSelectedFacultyId] = useState("all");
-  const [layout, setLayout] = useState<"sheet" | "daily" | "weekly">("sheet");
+  const [layout, setLayout] = useState<"sheet" | "week" | "daily" | "weekly">("sheet");
+  /** One-page sheets show every semester, so the filters don't apply. */
+  const onePage = layout === "sheet" || layout === "week";
   const [selectedDay, setSelectedDay] = useState(() => collegeConfig.workingDays[0] || "Monday");
 
   // Older saved state could contain the removed room/master tabs.
@@ -122,13 +125,13 @@ const TimetableViews = () => {
       <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
         <div>
           <h2 className="section-title">Timetable Viewer</h2>
-          <p className="section-subtitle">{layout === "sheet" ? "The official one-page timetable for a date. Download it as an image or print it." : "Choose a semester to see only its subjects, or view every semester in separate sections."}</p>
+          <p className="section-subtitle">{layout === "sheet" ? "The official one-page timetable for a date. Download it as an image or print it." : layout === "week" ? "The whole week on one page, for all semesters. Download it as a PDF or image." : "Choose a semester to see only its subjects, or view every semester in separate sections."}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => downloadTimetableCsv(timetableEntries, subjects, faculty, classrooms, semesters)} variant="outline" className="gap-2">
             <Download className="w-4 h-4" /> Download CSV
           </Button>
-          {layout !== "sheet" && (
+          {!onePage && (
             <Button onClick={() => void printPage("timetable")} variant="outline" className="gap-2">
               <Printer className="w-4 h-4" /> Print / PDF
             </Button>
@@ -138,7 +141,7 @@ const TimetableViews = () => {
 
       <div className="glass-card p-4 rounded-2xl space-y-5">
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3">
-          {layout !== "sheet" && <label className="space-y-1.5 text-xs sm:text-sm font-medium min-w-0">
+          {!onePage && <label className="space-y-1.5 text-xs sm:text-sm font-medium min-w-0">
             <span>Semester</span>
             <select
               value={selectedSemesterId || "all"}
@@ -150,7 +153,7 @@ const TimetableViews = () => {
             </select>
           </label>}
 
-          {layout === "sheet" ? null : activeView === "student" ? (
+          {onePage ? null : activeView === "student" ? (
             <label className="space-y-1.5 text-xs sm:text-sm font-medium min-w-0">
               <span>Division</span>
               <select
@@ -174,14 +177,15 @@ const TimetableViews = () => {
 
           <label className="space-y-1.5 text-xs sm:text-sm font-medium min-w-0">
             <span>Format</span>
-            <select value={layout} onChange={event => setLayout(event.target.value as "sheet" | "daily" | "weekly")} className="w-full h-11 rounded-xl border border-border bg-background px-3 text-sm">
-              <option value="sheet">College timetable (all semesters)</option>
+            <select value={layout} onChange={event => setLayout(event.target.value as "sheet" | "week" | "daily" | "weekly")} className="w-full h-11 rounded-xl border border-border bg-background px-3 text-sm">
+              <option value="sheet">Daily timetable (all semesters)</option>
+              <option value="week">Weekly grid (all semesters, PDF)</option>
               <option value="daily">Daily details with teachers</option>
-              <option value="weekly">Weekly grid</option>
+              <option value="weekly">Weekly grid by semester (move lectures)</option>
             </select>
           </label>
 
-          {layout === "sheet" ? null : layout === "daily" ? (
+          {onePage ? null : layout === "daily" ? (
             <label className="space-y-1.5 text-xs sm:text-sm font-medium min-w-0">
               <span>Day</span>
               <select value={selectedDay} onChange={event => setSelectedDay(event.target.value)} className="w-full h-11 rounded-xl border border-border bg-background px-3 text-sm">
@@ -195,7 +199,7 @@ const TimetableViews = () => {
           )}
         </div>
 
-        {layout === "sheet" ? <CollegeSheet /> : <Tabs value={activeView === "student" ? "student" : "faculty"} onValueChange={setActiveView} className="w-full">
+        {layout === "sheet" ? <CollegeSheet /> : layout === "week" ? <WeeklySheet /> : <Tabs value={activeView === "student" ? "student" : "faculty"} onValueChange={setActiveView} className="w-full">
           <TabsList className="bg-muted/50 p-1">
             <TabsTrigger value="faculty">Faculty / Admin View</TabsTrigger>
             <TabsTrigger value="student">Student View</TabsTrigger>

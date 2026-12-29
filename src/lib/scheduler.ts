@@ -159,7 +159,7 @@ export const isLabRoom = (room: Classroom) => room.roomType === 'lab' || /\blab\
 
 /** A subject needs a lab if marked so, or its name says practical (e.g. "DBMS Prac", "Java Lab"). */
 export const isPracticalSubject = (subject: Subject) =>
-  subject.labRequired || subject.type === 'lab' || /\b(prac|pract|practical|practicals|lab)\b/i.test(subject.name || '');
+  subject.labRequired || subject.type === 'lab' || /\b(prac|pract|practical|practicals|lab)\b/i.test((subject.name || '').replace(/^\s*practical\s+/i, '')); // "Practical English" is a theory subject
 
 export const yearOfSemester = (semesterNumber: number) => Math.max(1, Math.ceil(Number(semesterNumber) / 2));
 
