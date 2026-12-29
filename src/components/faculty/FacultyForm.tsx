@@ -26,7 +26,7 @@ interface FacultyFormProps {
 }
 
 const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => {
-  const { addFaculty, updateFaculty, subjects, timeSlots, collegeConfig } = useTimetableStore();
+  const { addFaculty, updateFaculty, subjects, timeSlots, collegeConfig, classrooms } = useTimetableStore();
   const collegeDays = collegeConfig.workingDays?.length ? collegeConfig.workingDays : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   
   const { register, handleSubmit, formState: { errors }, setValue, watch } = useForm<Faculty>({
@@ -50,6 +50,7 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
     },
   });
   const availableDays = watch("availableDays") || [];
+  const labRoomIds = (watch("labRoomIds") || []).filter(id => classrooms.some(r => r.id === id));
   const [busy, setBusy] = useState<BusyTime[]>(() => initialData?.busyTimes ? initialData.busyTimes.map(b => ({ ...b })) : []);
   const timeIn = watch("timeIn") || "";
   const timeOut = watch("timeOut") || "";
@@ -316,6 +317,23 @@ const FacultyForm = ({ initialData, onSuccess, onCancel }: FacultyFormProps) => 
           {busy.length ? ` · busy ${busy.map(describeBusy).join(", ")}` : ""}
           {preferredFrom || preferredTo ? ` · prefers ${preferredFrom || "start"}–${preferredTo || "end"}` : ""}
         </p>
+      </div>
+
+      <div className="space-y-2 pt-4 border-t border-border">
+        <Label>Labs for practicals <span className="font-normal text-muted-foreground">(optional)</span></Label>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Labs for this teacher's practicals">
+          {classrooms.map(r => {
+            const at = labRoomIds.indexOf(r.id);
+            return (
+              <button key={r.id} type="button" aria-pressed={at >= 0}
+                onClick={() => setValue("labRoomIds", at >= 0 ? labRoomIds.filter(id => id !== r.id) : [...labRoomIds, r.id])}
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${at >= 0 ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground"}`}>
+                {at >= 0 && labRoomIds.length > 1 ? `${at + 1}. ` : ""}{r.roomNumber}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-xs text-muted-foreground">{labRoomIds.length ? "This teacher's practicals are only held here." : "Any free lab is used."}</p>
       </div>
 
       <div className="space-y-3 pt-4 border-t border-border">

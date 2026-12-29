@@ -69,6 +69,8 @@ export interface Faculty {
   /** Preferred teaching hours, "HH:mm" (mainly visiting faculty). Soft preference. */
   preferredFrom?: string;
   preferredTo?: string;
+  /** Practicals of this teacher happen only in these labs, first = first choice (empty = any lab). */
+  labRoomIds?: string[];
   /** Busy times inside the college day (meetings, other college…): never scheduled. Empty days = every day. */
   busyTimes?: BusyTime[];
   status: 'active' | 'inactive' | 'on-leave';

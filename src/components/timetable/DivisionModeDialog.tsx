@@ -17,7 +17,17 @@ const DivisionModeDialog = ({ open, onOpenChange, onConfirm }: { open: boolean; 
   const { semesters, subjects, faculty, timeSlots, collegeConfig, updateSubject } = useTimetableStore();
   const split = useMemo(() => splitSemesters(semesters, subjects), [semesters, subjects]);
   const [modes, setModes] = useState<Record<string, DivisionMode>>({});
-  useEffect(() => { if (open) setModes(Object.fromEntries(split.map(s => [s.semester.id, s.mode]))); }, [open]);
+  const [suggested, setSuggested] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const last = Object.fromEntries(split.map(s => [s.semester.id, s.mode]));
+    const together: Record<string, DivisionMode> = Object.fromEntries(split.map(s => [s.semester.id, "combined"]));
+    // Last choice can't start every class together but combining can: suggest combining.
+    const short = (m: Record<string, DivisionMode>) => firstPeriodShortage(m, semesters, faculty, timeSlots, collegeConfig).days.length > 0;
+    const suggest = short(last) && !short(together);
+    setSuggested(suggest);
+    setModes(suggest ? together : last);
+  }, [open]);
 
   const shortage = firstPeriodShortage(modes, semesters, faculty, timeSlots, collegeConfig);
 
@@ -38,6 +48,7 @@ const DivisionModeDialog = ({ open, onOpenChange, onConfirm }: { open: boolean; 
           <DialogDescription>These semesters have more than one division. How should their lectures run?</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
+          {suggested && <p className="rounded-xl bg-accent p-3 text-xs text-primary"><strong>Combined is selected</strong> because with separate divisions there are not enough teachers for every class to start together.</p>}
           {split.map(({ semester, subjects: list, mode }) => (
             <div key={semester.id} className="rounded-xl border border-border p-3" role="radiogroup" aria-label={`Semester ${semester.number}`}>
               <p className="text-sm font-semibold">Semester {semester.number} <span className="font-normal text-muted-foreground">· Div {semester.divisions.map(d => d.name).join(" + ")} · {list.length} subjects</span></p>

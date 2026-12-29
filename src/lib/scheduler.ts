@@ -470,6 +470,18 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
     }
   }
 
+  // Teacher's own lab(s): e.g. all practicals of one teacher only in Lab 19. If the subject also
+  // has chosen rooms, the ones both allow are used; otherwise the teacher's lab wins.
+  const teacherLabTasks = new Set<Task>();
+  for (const t of tasks) {
+    if (!t.isLab || classroomOverrides[t.subject.id]) continue;
+    const labs = (t.facultyOptions[0].labRoomIds || []).map(id => usableRooms.find(r => r.id === id)).filter((r): r is Classroom => Boolean(r));
+    if (labs.length === 0) continue;
+    const both = t.subject.roomIds?.length ? labs.filter(r => t.subject.roomIds!.includes(r.id)) : [];
+    t.roomOptions = both.length ? both : labs;
+    teacherLabTasks.add(t);
+  }
+
   // ---- Even daily share per group: light divisions get short days, heavy ones long days ----
   const dayCount = Math.max(workingDays.length, 1);
   const groupNeed = new Map<string, number>();
@@ -683,7 +695,7 @@ export function generateTimetable(input: SchedulerInput): GenerationResult {
     let prev = -1;
     const roomIds = t.roomOptions.map(r => roomIndex.get(r.id)).filter((i): i is number => i !== undefined);
     // Only rooms this lecture is allowed in (practicals: labs only). Home room first when allowed.
-    const prefersRoom = !classroomOverrides[t.subject.id] && Boolean(t.subject.roomIds?.some(id => t.roomOptions.some(r => r.id === id)));
+    const prefersRoom = teacherLabTasks.has(t) || !classroomOverrides[t.subject.id] && Boolean(t.subject.roomIds?.some(id => t.roomOptions.some(r => r.id === id)));
     const homeCandidate = prefersRoom ? roomIds[0] ?? -1 : t.homeRoomId !== undefined ? roomIndex.get(t.homeRoomId) ?? -1 : -1;
     const home = roomIds.includes(homeCandidate) ? homeCandidate : -1;
     const rooms = home >= 0 ? [home, ...roomIds.filter(r => r !== home)] : roomIds;
