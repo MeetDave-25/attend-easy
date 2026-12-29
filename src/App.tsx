@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -8,7 +8,6 @@ import AppShell from "./components/layout/AppShell";
 import Login from "./pages/Login";
 import Landing from "./pages/Landing";
 import StudentPortal from "./pages/StudentPortal";
-import ModernSplashScreen from "./components/shared/ModernSplashScreen";
 import ErrorBoundary from "./components/shared/ErrorBoundary";
 import { useTimetableStore } from "./store/timetableStore";
 import { useUiStore } from "./store/uiStore";
@@ -18,7 +17,6 @@ import { LiveNotifications, runRemoteUpdate } from "./lib/liveNotifications";
 
 
 const queryClient = new QueryClient();
-const SPLASH_SESSION_KEY = "attendeasy_splash_seen";
 
 // Auth Guard
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
@@ -34,22 +32,7 @@ const OpenApp = () => {
   return <Navigate to={currentUser.role === "student" ? "/student" : "/app/dashboard"} replace />;
 };
 
-const SplashGate = ({ showSplash, onComplete }: { showSplash: boolean; onComplete: () => void }) => {
-  if (!showSplash) return null;
-  return <ModernSplashScreen onComplete={onComplete} />;
-};
-
 const App = () => {
-  // Show once per browser tab/session. Logout and internal navigation do not
-  // restart it, but a fresh app session gets the full launch experience.
-  const [showSplash, setShowSplash] = useState(() => {
-    try {
-      return sessionStorage.getItem(SPLASH_SESSION_KEY) !== "true";
-    } catch {
-      return true;
-    }
-  });
-
   const currentUserId = useTimetableStore(state => state.currentUser?.id);
 
   useEffect(() => {
@@ -279,15 +262,6 @@ const App = () => {
     };
   }, [currentUserId]);
 
-  const handleSplashComplete = () => {
-    try {
-      sessionStorage.setItem(SPLASH_SESSION_KEY, "true");
-    } catch {
-      // Continue even if storage is disabled by the browser.
-    }
-    setShowSplash(false);
-  };
-
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
@@ -296,10 +270,8 @@ const App = () => {
           <Sonner />
           <LiveNotifications />
 
-          {/* Cinematic Splash Screen — shown on every full page load */}
           <ErrorBoundary>
             <BrowserRouter>
-              <SplashGate showSplash={showSplash} onComplete={handleSplashComplete} />
               <Routes>
               <Route path="/" element={<Landing />} />
               <Route path="/login" element={<Login />} />
