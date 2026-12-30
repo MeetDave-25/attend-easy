@@ -28,7 +28,7 @@ const StatusBadge = ({ status }: { status: RequestStatus }) => (
     {status === "approved" ? "Approved" : status === "pending" ? "Pending" : "Rejected"}
   </span>
 );
-import { dateOfWeekdayThisWeek, isoDate, leaveOn, lectureStateOn, weekdayOf } from "@/lib/dailyStatus";
+import { dateOfWeekdayThisWeek, examOn, isoDate, leaveOn, lectureStateOn, weekdayOf } from "@/lib/dailyStatus";
 import { teacherShare, teachesSubject } from "@/lib/subjectTeachers";
 import { planFacultyLoad } from "@/lib/facultyLoad";
 import FacultyLoadSummary from "@/components/faculty/FacultyLoadSummary";
@@ -84,7 +84,7 @@ const FacultyPortal = () => {
   const todayLectures = lecturesOn(todayIso);
   const myLeaveToday = me ? leaveOn(me.id, todayIso, leaveEntries) : undefined;
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  const activeToday = todayLectures.filter(l => lectureStateOn(l.entry, todayIso, ctx).state !== "cancelled" || l.substituteFor);
+  const activeToday = todayLectures.filter(l => !["cancelled", "exam", "holiday"].includes(lectureStateOn(l.entry, todayIso, ctx).state) || (l.substituteFor && !examOn(l.entry.semesterId, todayIso, collegeConfig)));
   const upcoming = myLeaveToday ? undefined : activeToday.find((l) => minutesFromTime(l.entry.endTime) >= nowMin);
   const updates = notificationsForUser(notifications, currentUser, now).slice(0, 5);
   const unreadCount = notificationsForUser(notifications, currentUser, now).filter(n => !n.isRead).length;
@@ -129,7 +129,7 @@ const FacultyPortal = () => {
     return dates;
   };
   const rangeDays = daysInRange();
-  const rangeLectures = rangeDays.reduce((n, iso) => n + lecturesOn(iso).filter(l => !l.substituteFor).length, 0);
+  const rangeLectures = rangeDays.reduce((n, iso) => n + lecturesOn(iso).filter(l => !l.substituteFor && !examOn(l.entry.semesterId, iso, collegeConfig)).length, 0);
 
   const applyLeave = () => {
     if (!me) return;
@@ -205,7 +205,8 @@ const FacultyPortal = () => {
   const LectureRow = ({ entry, substituteFor, iso, compact }: Lecture & { iso: string; compact?: boolean }) => {
     const d = details(entry);
     const st = lectureStateOn(entry, iso, ctx);
-    const cancelled = !substituteFor && st.state === "cancelled";
+    const exam = examOn(entry.semesterId, iso, collegeConfig);
+    const cancelled = Boolean(exam) || (!substituteFor && st.state === "cancelled");
     const coveredBy = !substituteFor && st.state === "substitute" ? faculty.find(f => f.id === st.substituteId)?.name : undefined;
     const isNow = iso === todayIso && minutesFromTime(entry.startTime) <= nowMin && nowMin < minutesFromTime(entry.endTime);
     return (
@@ -221,7 +222,7 @@ const FacultyPortal = () => {
             {substituteFor && <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"><UserCheck className="h-3 w-3" />for {substituteFor}</span>}
           </p>
           <p className="text-xs text-muted-foreground">Sem {d.semester?.number || "—"} · Div {d.division?.name || "—"} · Room {d.room?.roomNumber || "—"}</p>
-          {cancelled && <p className="text-xs font-medium text-[hsl(350_80%_44%)]">Removed — you are on leave</p>}
+          {cancelled && <p className="text-xs font-medium text-[hsl(350_80%_44%)]">{exam ? `No lecture — Sem ${d.semester?.number ?? ""} ${exam.name}` : "Removed — you are on leave"}</p>}
           {coveredBy && <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Taken by {coveredBy}</p>}
         </div>
       </li>

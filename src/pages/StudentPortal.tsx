@@ -131,7 +131,7 @@ const StudentPortal = () => {
   // Lectures that really happen today (not cancelled by leave or a holiday).
   const runningToday = todayEntries.filter((entry) => {
     const state = lectureStateOn(entry, isoDate(now), { leaves: leaveEntries, substitutions, config: collegeConfig }).state;
-    return state !== "cancelled" && state !== "holiday";
+    return state !== "cancelled" && state !== "holiday" && state !== "exam";
   });
   const nextClass = runningToday.find((entry) => minutesFromTime(entry.endTime) > now.getHours() * 60 + now.getMinutes());
   const studentNotifications = notificationsForUser(notifications, authUser, now);
@@ -149,11 +149,12 @@ const StudentPortal = () => {
     const st = entry ? lectureStateOn(entry, dateOfWeekdayThisWeek(selectedDay, now), { leaves: leaveEntries, substitutions, config: collegeConfig }) : { state: "normal" as const };
     const statusText = st.state === "cancelled" ? "Cancelled — teacher on leave"
       : st.state === "holiday" ? `Holiday — ${st.name}`
+      : st.state === "exam" ? `${st.name} — no lecture`
       : st.state === "substitute" ? `Substitute: ${faculty.find((f) => f.id === st.substituteId)?.name || "another teacher"}`
       : "";
     return {
       statusText,
-      cancelled: st.state === "cancelled" || st.state === "holiday",
+      cancelled: st.state === "cancelled" || st.state === "holiday" || st.state === "exam",
       time: slot.startTime,
       endTime: slot.endTime,
       roomDisplay,

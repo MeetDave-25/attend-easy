@@ -99,6 +99,9 @@ const W = {
   // Same subject in two periods in a row (separate lectures, not one lab block): avoided
   // unless there is truly no other way.
   SAME_SUBJECT_ADJACENT: 5000,
+  // Free period between a teacher's lectures on one day, across all semesters and divisions.
+  VISIT_GAP: 3500,    // visiting: they come for their lectures, so these are back to back
+  FAC_GAP: 60,
   RUN3: 12,
   TRAVEL: 60,
   LOAD_PERM: 6,
@@ -315,10 +318,11 @@ function solve(pr: CoreProblem, onProgress?: (p: CoreProgress) => void, polishMs
   };
   const facDayCost = (s: State, f: number, d: number) => {
     const start = pr.dayStart[d], len = pr.dayLen[d];
-    let run = 0, cost = 0;
+    let run = 0, cost = 0, first = -1, last = -1, cnt = 0;
     for (let i = 0; i < len; i++) {
       const q = f * P + start + i;
       if (s.fac[q]) {
+        if (first < 0) first = i; last = i; cnt++;
         run++; if (run >= 3) cost += W.RUN3;
         if (i > 0 && s.fac[q - 1] && pr.contiguousNext[start + i - 1]) {
           const a = s.facRoomAt[q - 1], b = s.facRoomAt[q];
@@ -329,6 +333,7 @@ function solve(pr: CoreProblem, onProgress?: (p: CoreProgress) => void, polishMs
         }
       } else run = 0;
     }
+    if (cnt > 1) cost += (last - first + 1 - cnt) * (pr.facVisiting[f] ? W.VISIT_GAP : W.FAC_GAP);
     return cost;
   };
   const taskDayCost = (s: State, t: number, d: number) => {

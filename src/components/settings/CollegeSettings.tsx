@@ -48,7 +48,7 @@ const CollegeSettings = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    updateCollegeConfig({ ...formData, isConfigured: true });
+    updateCollegeConfig({ ...formData, examPeriods: collegeConfig.examPeriods, isConfigured: true });
     toast.success("College settings saved successfully");
   };
 

@@ -8,6 +8,7 @@ import CollegeDailyTimetable from "./CollegeDailyTimetable";
 import CollegeSheet from "./CollegeSheet";
 import WeeklySheet from "./WeeklySheet";
 import PublishBar from "./PublishBar";
+import ExamPeriods from "./ExamPeriods";
 import { downloadTimetableCsv } from "@/lib/timetableExport";
 import { DndProvider } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
@@ -141,6 +142,7 @@ const TimetableViews = () => {
       </div>
 
       <PublishBar />
+      <ExamPeriods />
 
       <div className="glass-card p-4 rounded-2xl space-y-5">
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3">

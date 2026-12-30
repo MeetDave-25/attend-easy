@@ -21,9 +21,14 @@ export const dateOfWeekdayThisWeek = (weekday: string, ref = new Date()) => {
 export const leaveOn = (facultyId: string, iso: string, leaves: LeaveEntry[]) =>
   leaves.find(l => l.facultyId === facultyId && l.status === 'approved' && l.date.slice(0, 10) === iso);
 
+/** Exam or break of a semester on a date: its lectures do not take place. */
+export const examOn = (semesterId: string, iso: string, config: Pick<CollegeConfig, 'examPeriods'>) =>
+  config.examPeriods?.find(x => x.semesterId === semesterId && x.from <= iso && iso <= x.to);
+
 export type LectureState =
   | { state: 'normal' }
   | { state: 'holiday'; name: string }
+  | { state: 'exam'; name: string }                  // this semester has exams / a break
   | { state: 'cancelled'; reason: string }          // teacher absent, nobody covering
   | { state: 'substitute'; substituteId: string };  // covered by another teacher
 
@@ -33,10 +38,12 @@ export type LectureState =
  */
 export function lectureStateOn(
   entry: TimetableEntry, iso: string,
-  ctx: { leaves: LeaveEntry[]; substitutions: Substitution[]; config: Pick<CollegeConfig, 'holidays'> },
+  ctx: { leaves: LeaveEntry[]; substitutions: Substitution[]; config: Pick<CollegeConfig, 'holidays' | 'examPeriods'> },
 ): LectureState {
   const holiday = ctx.config.holidays?.find(h => h.date === iso);
   if (holiday) return { state: 'holiday', name: holiday.name };
+  const exam = examOn(entry.semesterId, iso, ctx.config);
+  if (exam) return { state: 'exam', name: exam.name };
   const sub = ctx.substitutions.find(s => s.date === iso && s.entryId === entry.id);
   if (sub) return { state: 'substitute', substituteId: sub.substituteFacultyId };
   const leave = leaveOn(entry.replacementFacultyId || entry.facultyId, iso, ctx.leaves);

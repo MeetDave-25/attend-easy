@@ -1,3 +1,4 @@
+import { examOn } from "@/lib/dailyStatus";
 import { Fragment, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BarChart3, Download, CalendarDays, ChevronDown, ChevronRight } from "lucide-react";
@@ -64,22 +65,22 @@ const WorkloadReport = () => {
         seen.add(key);
         return true;
       });
-      const byDay = new Map<string, number>();
       const bySubject = new Map<string, number>();
       for (const e of mine) {
-        byDay.set(e.day, (byDay.get(e.day) || 0) + 1);
         bySubject.set(e.subjectId, (bySubject.get(e.subjectId) || 0) + 1);
       }
+      /** Lectures of this teacher on a date, without semesters that have exams then. */
+      const heldOn = (iso: string) => mine.filter(e => e.day === WEEKDAYS[new Date(`${iso}T00:00`).getDay()] && !examOn(e.semesterId, iso, collegeConfig)).length;
       let scheduled = mine.length;
       let leaveLost = 0;
       let subsTaken = 0;
       if (period === "month") {
-        scheduled = dates.reduce((n, iso) => n + (byDay.get(WEEKDAYS[new Date(iso).getDay()]) || 0), 0);
+        scheduled = dates.reduce((n, iso) => n + heldOn(iso), 0);
         const leaveDates = new Set(
           leaveEntries.filter(l => l.facultyId === f.id && l.status === "approved" && l.date.startsWith(month)).map(l => l.date.slice(0, 10))
         );
         leaveLost = dates.filter(iso => leaveDates.has(iso))
-          .reduce((n, iso) => n + (byDay.get(WEEKDAYS[new Date(iso).getDay()]) || 0), 0);
+          .reduce((n, iso) => n + heldOn(iso), 0);
         subsTaken = substitutions.filter(x => x.substituteFacultyId === f.id && x.date.startsWith(month) && !holidays.has(x.date)).length;
       }
       const target = f.weeklyLoad > 0 ? f.weeklyLoad : 0;
@@ -104,7 +105,7 @@ const WorkloadReport = () => {
       ? "One normal week"
       : new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
     return { rows: result, workingDates: dates, label, holidaysInMonth };
-  }, [timetableEntries, faculty, subjects, leaveEntries, substitutions, collegeConfig.workingDays, collegeConfig.holidays, period, month]);
+  }, [timetableEntries, faculty, subjects, leaveEntries, substitutions, collegeConfig, period, month]);
 
   const totals = rows.reduce(
     (t, r) => ({ ...t, [r.type]: t[r.type] + r.delivered, all: t.all + r.delivered }),

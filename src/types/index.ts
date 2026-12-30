@@ -15,6 +15,8 @@ export interface User {
   avatar?: string;
 }
 
+export interface ExamPeriod { id: string; semesterId: string; from: string; to: string; name: string }
+
 // --- College Config ---
 export interface CollegeConfig {
   id?: string;
@@ -35,6 +37,8 @@ export interface CollegeConfig {
   dayEndTimes?: Record<string, string>;
   /** College holidays (no lectures), ISO dates "2026-12-25". */
   holidays?: { date: string; name: string }[];
+  /** Exams or breaks of single semesters: their lectures pause on these dates (inclusive). */
+  examPeriods?: ExamPeriod[];
 }
 
 // --- Faculty ---

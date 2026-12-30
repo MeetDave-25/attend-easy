@@ -8,7 +8,7 @@ import { timeToMinutes } from './utils';
  * lectures down. Each cell is subject / teacher initials / room; practicals are grey and a lecture
  * taught to several divisions together is one merged cell.
  */
-export interface WeekCell { lines: string[]; practical: boolean; span: number }
+export interface WeekCell { lines: string[]; practical: boolean; span: number; exam?: boolean }
 export interface WeekModel {
   title: string; subtitle: string; footer: string;
   days: string[];
@@ -34,7 +34,8 @@ export const defaultTerm = (semesters: Semester[], today = new Date()) => {
   return `Dec ${start} - May ${start + 1}`;
 };
 
-export const buildWeek = (d: WeekData, college: string, term: string): WeekModel => {
+/** `examName(semesterId, day)` marks semester-days without lectures (exams this week). */
+export const buildWeek = (d: WeekData, college: string, term: string, examName?: (semesterId: string, day: string) => string | undefined): WeekModel => {
   const semesters = d.semesters.filter(s => s.isActive !== false && s.divisions.length > 0).sort((a, b) => a.number - b.number);
   const days = d.config.workingDays;
   const lectureSlots = d.timeSlots.filter(s => s.slotType !== 'break' && s.slotType !== 'lunch');
@@ -44,7 +45,9 @@ export const buildWeek = (d: WeekData, college: string, term: string): WeekModel
 
   const rows = times.slice(0, used + 1).map((t, i) => ({
     time: `${h12(t.startTime)}-${h12(t.endTime)}`, lecture: i + 1,
-    cells: days.map(day => semesters.flatMap(sem => {
+    cells: days.map(day => semesters.flatMap((sem): WeekCell[] => {
+      const exam = examName?.(sem.id, day);
+      if (exam) return [{ lines: [exam.toUpperCase()], practical: false, span: sem.divisions.length, exam: true }];
       const out: (WeekCell & { key: string })[] = [];
       for (const div of sem.divisions) {
         const here = d.entries.filter(e => e.day === day && e.startTime === t.startTime && e.semesterId === sem.id && e.divisionId === div.id);
@@ -132,7 +135,7 @@ export const weekSvg = (m: WeekModel): { svg: string; width: number; height: num
       let cx = left; const y = bodyTop + ri * ROW;
       for (const c of r.cells[di]) {
         const w = col * c.span;
-        box(cx, y, w, ROW, c.practical ? '#d9d9d9' : '#fff');
+        box(cx, y, w, ROW, c.exam ? '#fff3dc' : c.practical ? '#d9d9d9' : '#fff');
         const lines = c.lines.flatMap(t => wrap(t, w - 9, 23));
         const step = Math.min(38, (ROW - 20) / Math.max(1, lines.length));
         const start = y + ROW / 2 - ((lines.length - 1) * step) / 2 + 8;

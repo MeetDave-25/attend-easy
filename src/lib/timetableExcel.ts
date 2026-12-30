@@ -119,7 +119,7 @@ export const weekExcel = (m: WeekModel): Blob => {
     m.rows.forEach((r, i) => {
       let at = x;
       for (const cell of r.cells[d]) {
-        ws.put(6 + i, at, 6 + i, at + cell.span - 1, cell.lines.join('\n'), { size: 9, border: BLACK, bg: cell.practical ? 'D9D9D9' : undefined });
+        ws.put(6 + i, at, 6 + i, at + cell.span - 1, cell.lines.join('\n'), { size: 9, border: BLACK, bg: cell.exam ? 'FFF3DC' : cell.practical ? 'D9D9D9' : undefined });
         at += cell.span;
       }
     });
@@ -172,7 +172,7 @@ export const dailyExcel = (sheets: SheetModel[], active = 0): Blob => {
       }
       ws.put(y, 1, y, 1, `${r.label}\n${r.time}`, { bg: 'DFEAF7', size: 11, border: LINE });
       r.cells.forEach((cell, k) => ws.put(y, 2 + k, y, 2 + k, cell.cancelled ? `${cell.text}\n(Cancelled)` : cell.text,
-        { size: 13, border: LINE, color: cell.cancelled ? '8A93A3' : '0B0F1A', strike: cell.cancelled }));
+        { size: 13, border: LINE, bg: cell.exam ? 'FFF3DC' : undefined, color: cell.cancelled ? '8A93A3' : cell.exam ? '9A5B00' : '0B0F1A', strike: cell.cancelled }));
     });
     if (m.rows.length === 0) ws.put(6, 1, 6, last, 'No lectures on this day', { color: '55617A', border: LINE });
   }

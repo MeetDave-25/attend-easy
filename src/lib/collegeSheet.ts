@@ -1,5 +1,5 @@
 import type { Classroom, CollegeConfig, LeaveEntry, Semester, Subject, Substitution, TimeSlot, TimetableEntry } from '@/types';
-import { lectureStateOn, weekdayOf } from './dailyStatus';
+import { examOn, lectureStateOn, weekdayOf } from './dailyStatus';
 import { timeToMinutes } from './utils';
 
 /**
@@ -17,7 +17,7 @@ export const sheetCode = (subject?: Pick<Subject, 'name' | 'alias'>) => {
   return subject.name.trim();
 };
 
-export interface SheetCell { text: string; cancelled: boolean }
+export interface SheetCell { text: string; cancelled: boolean; exam?: boolean }
 export interface SheetRow { kind: 'lecture' | 'break'; label: string; time: string; minutes: number; cells: SheetCell[] }
 export interface SheetModel {
   college: string; programme: string; dateLabel: string; holiday?: string;
@@ -41,7 +41,11 @@ export const buildSheet = (data: SheetData, iso: string, names: { college: strin
   const day = weekdayOf(iso);
   const semesters = data.semesters.filter(s => s.isActive !== false && s.divisions.length > 0).sort((a, b) => a.number - b.number);
   const columns = semesters.flatMap(sem => sem.divisions.map(div => ({ sem, div })));
-  const dayEntries = data.entries.filter(e => e.day === day);
+  const paused = new Map(semesters.map(s => [s.id, examOn(s.id, iso, data.config)] as const));
+  const allEntries = data.entries.filter(e => e.day === day);
+  // Rows follow the semesters that have lectures; if all of them pause, the normal rows stay.
+  const running = allEntries.filter(e => !paused.get(e.semesterId));
+  const dayEntries = running.length > 0 ? running : allEntries;
   const slots = data.timeSlots.filter(s => s.day === day).sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
   const isBreak = (s: TimeSlot) => s.slotType === 'break' || s.slotType === 'lunch';
   const used = (s: TimeSlot) => dayEntries.some(e => e.timeSlotId === s.id);
@@ -56,6 +60,8 @@ export const buildSheet = (data: SheetData, iso: string, names: { college: strin
     if (isBreak(slot)) return { kind: 'break', label: 'BREAK', time, minutes, cells: [] };
     lecture += 1;
     const cells = columns.map(({ sem, div }): SheetCell => {
+      const exam = paused.get(sem.id);
+      if (exam) return { text: exam.name.toUpperCase(), cancelled: false, exam: true };
       const here = dayEntries.filter(e => e.timeSlotId === slot.id && e.semesterId === sem.id && e.divisionId === div.id);
       if (here.length === 0) return { text: '–', cancelled: false };
       // Batches in parallel labs: "WAD – 18 & 19"; different subjects are joined with "/".
@@ -164,7 +170,8 @@ export const sheetSvg = (m: SheetModel): { svg: string; width: number; height: n
       r.cells.forEach((c, i) => {
         const mid = LEFT + TIME_W + colW * (i + 0.5);
         const size = fit(c.text, colW - 14, cellSize);
-        text(mid, y + (c.cancelled ? 44 : 53), c.text, size, c.cancelled ? { fill: '#8a93a3', extra: 'text-decoration="line-through"' } : {});
+        if (c.exam) rect(LEFT + TIME_W + colW * i + 1, y + 1, colW - 1, h - 1, '#fff3dc');
+        text(mid, y + (c.cancelled ? 44 : 53), c.text, size, c.cancelled ? { fill: '#8a93a3', extra: 'text-decoration="line-through"' } : c.exam ? { fill: '#9a5b00' } : {});
         if (c.cancelled) text(mid, y + 70, 'Cancelled', 17, { fill: '#b3182c' });
         line(LEFT + TIME_W + colW * i, y, LEFT + TIME_W + colW * i, y + h);
       });

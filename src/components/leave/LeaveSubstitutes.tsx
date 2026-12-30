@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { formatTime, timeToMinutes } from "@/lib/utils";
 import EmptyState from "@/components/shared/EmptyState";
 import { TimetableEntry } from "@/types";
-import { facultyAttendanceOn, isoDate } from "@/lib/dailyStatus";
+import { examOn, facultyAttendanceOn, isoDate } from "@/lib/dailyStatus";
 import { facultyAvailableAt } from "@/lib/facultyAvailability";
 import LeaveApplications from "./LeaveApplications";
 import { leaveTypeLabel } from "@/lib/leave";
@@ -39,7 +39,7 @@ const LeaveSubstitutes = () => {
   const holidayOn = (iso: string) => collegeConfig.holidays?.find(h => h.date === iso);
 
   const lecturesOf = (fid: string, iso: string) => timetableEntries
-    .filter(e => (e.replacementFacultyId || e.facultyId) === fid && e.day === weekdayOf(iso))
+    .filter(e => (e.replacementFacultyId || e.facultyId) === fid && e.day === weekdayOf(iso) && !examOn(e.semesterId, iso, collegeConfig))
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
 
   /** Teachers free at this lecture's time on that date, best first. */
@@ -55,7 +55,8 @@ const LeaveSubstitutes = () => {
       // Only teachers who are in college that day and at that time (their days + time in / out).
       .filter(f => facultyAvailableAt(f, { id: entry.timeSlotId, day: entry.day, startTime: entry.startTime, endTime: entry.endTime }))
       .filter(f => !timetableEntries.some(t =>
-        (t.replacementFacultyId || t.facultyId) === f.id && t.day === entry.day &&
+        // Lectures of a semester with exams do not take place, so that teacher is free.
+        (t.replacementFacultyId || t.facultyId) === f.id && t.day === entry.day && !examOn(t.semesterId, iso, collegeConfig) &&
         timeToMinutes(t.startTime) < e && s < timeToMinutes(t.endTime)))
       .map(f => ({
         f,

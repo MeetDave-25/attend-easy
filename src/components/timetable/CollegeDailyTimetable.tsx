@@ -138,10 +138,10 @@ const CollegeDailyTimetable = ({
                           onClick={() => setSelectedEntry(entry)}
                           className="h-full w-full rounded-lg p-2 text-center transition-colors hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-primary/40"
                         >
-                          {st.state === "cancelled" || st.state === "holiday" ? (
+                          {st.state === "cancelled" || st.state === "holiday" || st.state === "exam" ? (
                             <span className="block space-y-1">
                               <span className="block font-semibold line-through opacity-60">{subject?.name || "Subject"}</span>
-                              <span className="block text-xs font-semibold text-[hsl(350_80%_44%)]">{st.state === "holiday" ? `Holiday · ${st.name}` : `Removed · ${teacher?.name || "teacher"} absent`}</span>
+                              <span className="block text-xs font-semibold text-[hsl(350_80%_44%)]">{st.state === "holiday" ? `Holiday · ${st.name}` : st.state === "exam" ? `${st.name} · no lecture` : `Removed · ${teacher?.name || "teacher"} absent`}</span>
                             </span>
                           ) : viewType === "student" ? (
                             <span className="block">
