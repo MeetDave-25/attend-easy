@@ -10,8 +10,10 @@ const isPlaceholderApiUrl = /your-api-domain\.com|your-render-service|example\.c
 const API_URL = configuredApiUrl.endsWith('/api') ? configuredApiUrl : `${configuredApiUrl}/api`;
 const SYNC_RETRY_DELAY_MS = 800;
 // How long to wait for a sync ping before giving up silently.
-// Shorter than the main API timeout so the app loads fast even when offline.
-const SYNC_TIMEOUT_MS = 8000;
+// The free server needs up to a minute to wake up. Waiting for one request is better than sending
+// many short ones: too many wake-up requests make the host refuse them (HTTP 429). The screen does
+// not wait for this; it shows the data saved on the device.
+const SYNC_TIMEOUT_MS = 60_000;
 
 const assertApiConfigured = (url?: string) => {
     // Sync requests are allowed to fail silently — the app works from localStorage.
@@ -406,7 +408,7 @@ export const syncAPI = {
 // Health check
 export const healthCheck = async () => {
     const healthUrl = API_URL.replace(/\/api\/?$/, '');
-    return api.get('/health', { baseURL: healthUrl });
+    return api.get('/health', { baseURL: healthUrl, timeout: 70_000 });
 };
 
 export default api;

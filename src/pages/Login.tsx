@@ -24,7 +24,8 @@ const Login = () => {
     const started = Date.now();
     const ping = async () => {
       try { await healthCheck(); if (!cancelled) setServer("ready"); }
-      catch { if (!cancelled) { if (Date.now() - started < 75_000) window.setTimeout(ping, 4000); else setServer("offline"); } }
+      catch { if (!cancelled) { // One patient request, then a few spaced retries (many quick ones get the server's wake-up blocked).
+        if (Date.now() - started < 180_000) window.setTimeout(ping, 20_000); else setServer("offline"); } }
     };
     void ping();
     return () => { cancelled = true; };
@@ -46,7 +47,7 @@ const Login = () => {
     } catch (backendError) {
       // 2. Explain what went wrong (server asleep / unreachable, or wrong details)
       const status = (backendError as { status?: number })?.status;
-      const isNetworkError = (typeof status === "number" && status >= 500) ||
+      const isNetworkError = (typeof status === "number" && (status >= 500 || status === 429)) ||
         (backendError instanceof Error &&
         (backendError.message.includes("No response from server") ||
          backendError.message.includes("timeout") ||

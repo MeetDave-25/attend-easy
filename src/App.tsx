@@ -50,6 +50,7 @@ const App = () => {
     let pending = false;                   // local changes not yet on the server
     let loading = false;
     let saving = false;
+    let lastLoadFailed = false;
     let loadedOnce = false;
     // A teacher or student used this browser before: their copy lacks private details (emails…),
     // so the admin must never save it back. The first load replaces it.
@@ -136,6 +137,7 @@ const App = () => {
       if (!loadedOnce) setSync("loading", "Loading college data…");
       try {
         const remote = await syncAPI.getState();
+        lastLoadFailed = false;
         if (disposed) return;
         version = remote.version ?? 0;
         const remoteEmpty = !remote.collegeConfig?.isConfigured && !remote.faculty.length && !remote.subjects.length
@@ -151,9 +153,10 @@ const App = () => {
         localStorage.setItem(COPY_KEY, role || "");
         if (!pending) setSync("saved", "Up to date");
       } catch (error) {
+        lastLoadFailed = true;
         setSync("error", "Can't reach the server — retrying…");
         if (retryTimer) window.clearTimeout(retryTimer);
-        retryTimer = window.setTimeout(() => { void load(); }, 10_000);
+        retryTimer = window.setTimeout(() => { void load(); }, 20_000);
         console.warn("[Sync] load failed:", error instanceof Error ? error.message : error);
       } finally {
         loading = false;
@@ -250,7 +253,7 @@ const App = () => {
     const refreshOnFocus = () => { void load(); };
     window.addEventListener("focus", refreshOnFocus);
     // Others see changes within ~15 seconds.
-    const refreshTimer = window.setInterval(() => { if (!pending) void load(); }, 15_000);
+    const refreshTimer = window.setInterval(() => { if (!pending && !lastLoadFailed) void load(); }, 15_000); // after a failure only the slower retry runs
 
     return () => {
       disposed = true;
