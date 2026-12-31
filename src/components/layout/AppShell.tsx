@@ -28,6 +28,7 @@ import LeaveSubstitutes from "../leave/LeaveSubstitutes";
 import PeopleAndLogins from "../accounts/PeopleAndLogins";
 import AdminMe from "../accounts/AdminMe";
 import { InstallBanner } from "@/components/shared/InstallApp";
+import MadeBy from "@/components/shared/MadeBy";
 
 const Placeholder = ({ title, desc }: { title: string; desc: string }) => (
   <div className="flex flex-col items-center justify-center h-[60vh] text-center p-8 bg-card rounded-3xl border border-border shadow-sm">
@@ -135,6 +136,7 @@ const AppShell = () => {
                 </motion.div>
               </AnimatePresence>
             </ErrorBoundary>
+            <MadeBy className="mt-6" />
           </div>
         </main>
       </div>

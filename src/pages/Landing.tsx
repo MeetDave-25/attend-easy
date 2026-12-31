@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useTimetableStore } from "@/store/timetableStore";
 import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
+import MadeBy from "@/components/shared/MadeBy";
 
 const sample = [
   { time: "09:00", subject: "Data Structures", room: "Room 204", state: "done" },
@@ -173,6 +174,7 @@ const Landing = () => {
       <footer className="border-t border-border">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:px-6">
           <span className="flex items-center gap-2"><BrandLogo size={24} /> {college} · Smart Timetable</span>
+          <MadeBy className="text-sm" />
           <span>© {new Date().getFullYear()} {college}</span>
         </div>
       </footer>

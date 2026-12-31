@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { authAPI, healthCheck } from "@/lib/api";
 import { InstallAppButton } from "@/components/shared/InstallApp";
+import MadeBy from "@/components/shared/MadeBy";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -69,7 +70,7 @@ const Login = () => {
   };
 
   return (
-    <div className="login-page min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+    <div className="login-page min-h-screen flex flex-col items-center justify-center p-4 relative overflow-hidden">
 
       <motion.div 
         initial={{ y: 8 }}
@@ -175,6 +176,7 @@ const Login = () => {
 
         </div>
       </motion.div>
+      <MadeBy className="mt-5" />
     </div>
   );
 };

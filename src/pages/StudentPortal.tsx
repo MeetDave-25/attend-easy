@@ -20,6 +20,7 @@ import { NotificationPermissionButton } from "@/lib/liveNotifications";
 import ChangePasswordDialog from "@/components/shared/ChangePasswordDialog";
 import { KeyRound } from "lucide-react";
 import { InstallBanner } from "@/components/shared/InstallApp";
+import MadeBy from "@/components/shared/MadeBy";
 
 type View = "home" | "schedule" | "notifications";
 
@@ -520,6 +521,7 @@ const StudentPortal = () => {
         {currentView === "home" && <div className="flex justify-center mb-3"><NotificationPermissionButton /></div>}
 
         {renderContent()}
+        <MadeBy className="mt-6" />
       </div>
     </div>
   );
