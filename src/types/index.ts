@@ -17,6 +17,17 @@ export interface User {
 
 export interface ExamPeriod { id: string; semesterId: string; from: string; to: string; name: string }
 
+/** The normal weekly timetable, set aside while some semesters have exams. */
+export interface RegularTimetable {
+  savedAt: string;
+  /** Semester ids left out of the exam-time timetable. */
+  skipped: string[];
+  /** Last exam date. */
+  until: string;
+  entries: TimetableEntry[];
+  combined: Record<string, boolean>;
+}
+
 // --- College Config ---
 export interface CollegeConfig {
   id?: string;
@@ -39,6 +50,8 @@ export interface CollegeConfig {
   holidays?: { date: string; name: string }[];
   /** Exams or breaks of single semesters: their lectures pause on these dates (inclusive). */
   examPeriods?: ExamPeriod[];
+  /** Kept while an exam-time timetable is in use, to go back to after the exams. */
+  regularTimetable?: RegularTimetable;
 }
 
 // --- Faculty ---

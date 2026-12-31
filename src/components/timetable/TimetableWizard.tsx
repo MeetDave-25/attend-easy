@@ -8,6 +8,8 @@ import { generateTimetable } from '@/lib/scheduler';
 import { motion } from 'framer-motion';
 import { Progress } from '@/components/ui/progress';
 import ConflictPanel from './ConflictPanel';
+import { combinedNow, examsForGenerating, keepRegular } from '@/lib/examTimetable';
+import { isoDate } from '@/lib/dailyStatus';
 import { CheckCircle2, AlertTriangle, RotateCcw, Calendar as CalendarIcon, Download } from 'lucide-react';
 
 const TimetableWizard = () => {
@@ -42,6 +44,13 @@ const TimetableWizard = () => {
       return;
     }
 
+    // Semesters with exams today are not generated; their existing lectures are left alone in day-wise mode.
+    const exams = examsForGenerating(collegeConfig, semesters, isoDate(new Date())).filter(x => x.ongoing);
+    const skipped = new Set(exams.map(x => x.semester.id));
+    const teaching = semesters.filter(s => !skipped.has(s.id));
+    if (teaching.length === 0) { toast.error('Every semester has exams, so there is nothing to generate.'); return; }
+    const stays = (e: { day: string; semesterId: string }) => e.day !== selectedDay || skipped.has(e.semesterId);
+
     setIsGenerating(true);
     setProgress(0);
     setStatusText("Preparing generation...");
@@ -73,14 +82,14 @@ const TimetableWizard = () => {
           faculty,
           subjects,
           classrooms,
-          semesters,
+          semesters: teaching,
           timeSlots,
           leaveEntries,
           dayFilter: generationMode === 'daily' ? selectedDay : undefined,
           timeBudgetMs: generationMode === 'daily' ? 1200 : 2500,
           // Keep other days as they are; they count toward weekly limits.
           fixedEntries: generationMode === 'daily'
-            ? useTimetableStore.getState().timetableEntries.filter(e => e.day !== selectedDay)
+            ? useTimetableStore.getState().timetableEntries.filter(stays)
             : [],
         });
 
@@ -89,9 +98,11 @@ const TimetableWizard = () => {
 
         if (generationMode === 'daily') {
           // Merge results
-          const otherEntries = useTimetableStore.getState().timetableEntries.filter(e => e.day !== selectedDay);
+          const otherEntries = useTimetableStore.getState().timetableEntries.filter(stays);
           setTimetableEntries([...otherEntries, ...result.entries]);
         } else {
+          const now = useTimetableStore.getState();
+          now.updateCollegeConfig({ regularTimetable: keepRegular(now.collegeConfig.regularTimetable, [...skipped], exams.map(x => x.period.to).sort().pop() || '', now.timetableEntries, combinedNow(now.subjects)) });
           setTimetableEntries(result.entries);
         }
         setGenerationResult(result);

@@ -199,8 +199,11 @@ export const forRole = (data, user) => {
     if (user?.role === 'hod') return data;
     const publicLeave = ({ id, facultyId, date, status }) => ({ id, facultyId, date, status, reason: 'Leave' });
     const isMe = (x) => user?.role === 'faculty' && x.facultyId && x.facultyId === user.facultyId;
+    // The timetable set aside during exams is the admin's draft.
+    const { regularTimetable, ...config } = data.collegeConfig || {};
     return {
         ...data,
+        collegeConfig: data.collegeConfig ? config : null,
         faculty: data.faculty.map((f) => {
             if (user?.role === 'faculty' && f.id === user.facultyId) return f;
             const { phone, ...rest } = f;

@@ -15,7 +15,7 @@ import { authAPI, studentsAPI } from "@/lib/api";
 import { useTimetableStore } from "@/store/timetableStore";
 import { notificationsForUser } from "@/lib/notifications";
 import { BrandLogo, collegeDisplayName } from "@/components/shared/Brand";
-import { dateOfWeekdayThisWeek, lectureStateOn, isoDate } from "@/lib/dailyStatus";
+import { dateOfWeekdayThisWeek, examOn, lectureStateOn, isoDate } from "@/lib/dailyStatus";
 import { NotificationPermissionButton } from "@/lib/liveNotifications";
 import ChangePasswordDialog from "@/components/shared/ChangePasswordDialog";
 import { KeyRound } from "lucide-react";
@@ -140,6 +140,9 @@ const StudentPortal = () => {
     rollNumber: studentProfile?.rollNumber || "Profile loading",
     year: studentProfile?.year || "—",
   };
+  const examToday = studentSemester && examOn(studentSemester.id, isoDate(now), collegeConfig);
+  // An exam-time timetable has no lectures at all for this semester, so the day itself says why.
+  const examThatDay = studentSemester && examOn(studentSemester.id, dateOfWeekdayThisWeek(selectedDay, now), collegeConfig);
   const mockSchedule = daySlots.map((slot) => {
     const entry = liveEntries.find((item) => item.timeSlotId === slot.id);
     const subject = subjects.find((item) => item.id === entry?.subjectId);
@@ -152,6 +155,7 @@ const StudentPortal = () => {
       : st.state === "holiday" ? `Holiday — ${st.name}`
       : st.state === "exam" ? `${st.name} — no lecture`
       : st.state === "substitute" ? `Substitute: ${faculty.find((f) => f.id === st.substituteId)?.name || "another teacher"}`
+      : !entry && !isBreak && examThatDay ? `${examThatDay.name} — no lecture`
       : "";
     return {
       statusText,
@@ -207,6 +211,12 @@ const StudentPortal = () => {
       {timetableEntries.length === 0 && (
         <p role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
           <strong>The timetable is not published yet.</strong> It will appear here as soon as the college publishes it.
+        </p>
+      )}
+
+      {examToday && (
+        <p role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
+          <strong>{examToday.name}: no lectures until {new Date(`${examToday.to}T00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long" })}.</strong> Your classes continue after that.
         </p>
       )}
 

@@ -21,7 +21,10 @@ import { Semester, Subject } from "@/types";
 import { generateId } from "@/lib/utils";
 import { teacherShare } from "@/lib/subjectTeachers";
 import DivisionCoverageAlert from "@/components/shared/DivisionCoverageAlert";
-import DivisionModeDialog from "./DivisionModeDialog";
+import DivisionModeDialog, { type GenerateChoice } from "./DivisionModeDialog";
+import ExamTimetableNotice from "./ExamTimetableNotice";
+import { combinedNow, examsForGenerating, keepRegular } from "@/lib/examTimetable";
+import { isoDate } from "@/lib/dailyStatus";
 import PublishBar from "./PublishBar";
 import { splitSemesters } from "@/lib/divisionMode";
 
@@ -158,12 +161,14 @@ const TimetableGeneratorV2 = () => {
 
   const handleRegenerate = () => {
     setGenerationResult(null);
-    setConflicts([]);
-    setTimetableEntries([]);
+    setConflicts([]); // the current timetable stays until a new one is ready
   };
 
-  const handleGenerate = () => {
+  const handleGenerate = (choice: GenerateChoice = { skip: [], until: "", combinedBefore: combinedNow(subjects) }) => {
     const completeSemesters = deriveCompleteSemesters(semesters, subjects);
+    /** Semesters with exams get no lectures; their teachers and rooms are free for the others. */
+    const teaching = (list: Semester[]) => list.filter(s => !choice.skip.includes(s.id));
+    if (completeSemesters.length > 0 && teaching(completeSemesters).length === 0) return toast.error("Every semester has exams, so there is nothing to generate.");
 
     if (!collegeConfig.isConfigured) return toast.error("Please configure college settings first");
     if (activeFaculty.length === 0) return toast.error("Add at least one active faculty member");
@@ -192,7 +197,7 @@ const TimetableGeneratorV2 = () => {
           const before = useTimetableStore.getState();
           const report = analyzeCapacity({
             config: before.collegeConfig, faculty: before.faculty, subjects: before.subjects,
-            semesters: completeSemesters, timeSlots: before.timeSlots, leaveEntries: before.leaveEntries, classrooms: before.classrooms,
+            semesters: teaching(completeSemesters), timeSlots: before.timeSlots, leaveEntries: before.leaveEntries, classrooms: before.classrooms,
           });
           if (report.plan.hasChanges) adjustments = applyFixPlan(report.plan);
         }
@@ -204,7 +209,7 @@ const TimetableGeneratorV2 = () => {
           faculty: now.faculty,
           subjects: now.subjects,
           classrooms: now.classrooms,
-          semesters: now.semesters.length >= completeSemesters.length ? now.semesters : completeSemesters,
+          semesters: teaching(now.semesters.length >= completeSemesters.length ? now.semesters : completeSemesters),
           timeSlots: now.timeSlots,
           leaveEntries: now.leaveEntries,
         }, (p) => {
@@ -222,6 +227,8 @@ const TimetableGeneratorV2 = () => {
         setStatusText("Complete!");
 
         setGenerationResult(result);
+        const latest = useTimetableStore.getState();
+        latest.updateCollegeConfig({ regularTimetable: keepRegular(latest.collegeConfig.regularTimetable, choice.skip, choice.until, latest.timetableEntries, choice.combinedBefore) });
         setTimetableEntries(result.entries);
         setConflicts(result.conflicts);
 
@@ -292,6 +299,7 @@ const TimetableGeneratorV2 = () => {
     return (
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 max-w-5xl mx-auto">
         <PublishBar />
+        <ExamTimetableNotice />
         <div className="bg-card border border-border rounded-2xl p-6 md:p-8 space-y-6">
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
             <div className="flex items-center gap-3">
@@ -453,6 +461,7 @@ const TimetableGeneratorV2 = () => {
         )}
       </div>
 
+      <ExamTimetableNotice />
       <DivisionCoverageAlert />
 
       {/* ── ZONE 2: Will everything fit? (does the arithmetic, offers automatic fix) ── */}
@@ -536,7 +545,7 @@ const TimetableGeneratorV2 = () => {
             size="xl"
             variant="gradient"
             className="w-full sm:w-auto text-base font-bold px-10 py-4 shadow-xl shadow-primary/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
-            onClick={() => (splitSemesters(semesters, subjects).length > 0 ? setAskDivisions(true) : handleGenerate())}
+            onClick={() => (splitSemesters(semesters, subjects).length > 0 || examsForGenerating(collegeConfig, semesters, isoDate(new Date())).length > 0 ? setAskDivisions(true) : handleGenerate())}
             disabled={!isReady}
           >
             <Zap className="w-5 h-5 mr-2 fill-current" />
@@ -551,7 +560,7 @@ const TimetableGeneratorV2 = () => {
           </div>
         )}
       </div>
-      <DivisionModeDialog open={askDivisions} onOpenChange={setAskDivisions} onConfirm={() => { setAskDivisions(false); handleGenerate(); }} />
+      <DivisionModeDialog open={askDivisions} onOpenChange={setAskDivisions} onConfirm={choice => { setAskDivisions(false); handleGenerate(choice); }} />
     </motion.div>
   );
 };

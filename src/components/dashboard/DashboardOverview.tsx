@@ -9,6 +9,7 @@ import {
   Users, BookOpen, Building2, GraduationCap, Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import ExamTimetableNotice from "@/components/timetable/ExamTimetableNotice";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/shared/Brand";
 import { facultyAttendanceOn, isoDate, weekdayOf } from "@/lib/dailyStatus";
@@ -40,6 +41,7 @@ const DashboardOverview = () => {
 
   return (
     <motion.div initial="hidden" animate="show" transition={{ staggerChildren: 0.06 }} className="space-y-6">
+      <ExamTimetableNotice />
       {/* Hero: greeting + the one thing to do next */}
       <motion.div variants={fade} className="workspace-hero relative overflow-hidden rounded-2xl p-5 sm:p-7 md:p-8 text-white">
         <div className="relative z-10 flex flex-col md:flex-row md:items-end md:justify-between gap-6">
