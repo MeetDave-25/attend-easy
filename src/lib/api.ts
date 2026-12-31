@@ -1,5 +1,6 @@
 import axios, { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { Classroom, CollegeConfig, Faculty, LeaveEntry, Notification, Request, Semester, Subject, Substitution, TimeSlot, TimetableEntry } from '@/types';
+import { Capacitor } from '@capacitor/core';
 import type { PublishInfo } from './publish';
 
 const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim();
@@ -8,6 +9,35 @@ const configuredApiUrl = (rawApiUrl || defaultApiOrigin).replace(/\/$/, '');
 const isPlaceholderApiUrl = /your-api-domain\.com|your-render-service|example\.com/i.test(configuredApiUrl);
 // Accept either the Render origin or the full API base URL from Vercel.
 const API_URL = configuredApiUrl.endsWith('/api') ? configuredApiUrl : `${configuredApiUrl}/api`;
+/**
+ * Main server: the API on the website's own address (Vercel; it does not sleep like the free Render plan).
+ * API_URL (Render) is the backup, used while the main one is not set up or does not answer.
+ */
+const MAIN_API_URL = Capacitor.isNativePlatform() ? 'https://ljcca-timetable.vercel.app/api'
+    : import.meta.env.DEV ? '' : `${window.location.origin}/api`;
+const BACKUP_RECHECK_MS = 10 * 60_000;
+let serverChoice: Promise<string> | undefined;
+/** Use the backup for a while, then check the main server again. */
+const useBackup = () => {
+    serverChoice = Promise.resolve(API_URL);
+    window.setTimeout(() => { serverChoice = undefined; }, BACKUP_RECHECK_MS);
+};
+/** Paused, over its limit, down or unreachable: the next request goes to the backup. */
+const mainServerFailed = (error: AxiosError) => !!MAIN_API_URL && MAIN_API_URL !== API_URL
+    && error.config?.baseURL === MAIN_API_URL
+    && (error.response ? [402, 429, 502, 503, 504].includes(error.response.status) : navigator.onLine);
+const chooseServer = (): Promise<string> => {
+    if (!MAIN_API_URL || MAIN_API_URL === API_URL) return Promise.resolve(API_URL);
+    serverChoice ??= axios.get(`${MAIN_API_URL}/ready`, { timeout: 12_000 })
+        .then((r) => r.data?.ready === true)
+        .catch(() => false)
+        .then((ready) => {
+            if (ready) return MAIN_API_URL;
+            useBackup();
+            return API_URL;
+        });
+    return serverChoice;
+};
 const SYNC_RETRY_DELAY_MS = 800;
 // How long to wait for a sync ping before giving up silently.
 // The free server needs up to a minute to wake up. Waiting for one request is better than sending
@@ -61,8 +91,9 @@ const retrySharedRequest = async <T>(request: () => Promise<T>): Promise<T> => {
     }
 };
 
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-    assertApiConfigured(config.url);
+api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+    if (config.baseURL === API_URL) config.baseURL = await chooseServer();
+    if (config.baseURL !== MAIN_API_URL) assertApiConfigured(config.url);
     return config;
 });
 
@@ -83,6 +114,7 @@ api.interceptors.response.use(
     (response: AxiosResponse) => response.data,
     (error: AxiosError) => {
         const isSyncCall = error.config?.url?.includes('/sync');
+        if (mainServerFailed(error)) useBackup();
 
         if (error.response) {
             // Real server error (4xx / 5xx) — always log
@@ -407,6 +439,7 @@ export const syncAPI = {
 
 // Health check
 export const healthCheck = async () => {
+    if (await chooseServer() === MAIN_API_URL) return; // it just answered
     const healthUrl = API_URL.replace(/\/api\/?$/, '');
     return api.get('/health', { baseURL: healthUrl, timeout: 70_000 });
 };

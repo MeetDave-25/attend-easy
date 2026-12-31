@@ -1,5 +1,5 @@
 /* LJCCA Smart Timetable — service worker: offline app shell + notifications. */
-const CACHE_NAME = 'ljcca-shell-v5';
+const CACHE_NAME = 'ljcca-shell-v6';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png', '/ljcca-logo.png', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png'];
 const IS_DEV = ['localhost', '127.0.0.1'].includes(self.location.hostname);
 
@@ -19,6 +19,7 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (IS_DEV) return; // never cache during development (keeps hot reload working)
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  if (new URL(request.url).pathname.startsWith('/api/')) return; // private server data is never kept in the offline cache
   event.respondWith(
     fetch(request)
       .then((response) => {

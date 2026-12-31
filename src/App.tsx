@@ -252,8 +252,15 @@ const App = () => {
     void load();
     const refreshOnFocus = () => { void load(); };
     window.addEventListener("focus", refreshOnFocus);
-    // Others see changes within ~15 seconds.
-    const refreshTimer = window.setInterval(() => { if (!pending && !lastLoadFailed) void load(); }, 15_000); // after a failure only the slower retry runs
+    // The admin sees changes within ~15 seconds, teachers and students within a minute, and a tab in the
+    // background within 5 minutes (keeps the server inside its free monthly limit). Opening the app refreshes at once.
+    let lastRefresh = Date.now();
+    const refreshTimer = window.setInterval(() => {
+      const every = document.hidden ? 300_000 : role === "hod" ? 15_000 : 60_000;
+      if (pending || lastLoadFailed || Date.now() - lastRefresh < every - 1_000) return; // after a failure only the slower retry runs
+      lastRefresh = Date.now();
+      void load();
+    }, 15_000);
 
     return () => {
       disposed = true;

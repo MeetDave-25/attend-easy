@@ -1,5 +1,8 @@
 {
+  "regions": ["cle1"],
+  "functions": { "api/index.js": { "maxDuration": 30 } },
   "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [

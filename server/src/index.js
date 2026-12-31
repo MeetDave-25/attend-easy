@@ -55,6 +55,16 @@ app.use(cors({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+// Settings missing (Vercel before they are added): answer nothing, never run with a default login secret.
+const ON_VERCEL = Boolean(process.env.VERCEL);
+app.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (ON_VERCEL && !(process.env.DATABASE_URL && process.env.JWT_SECRET)) {
+        return res.status(503).json({ ready: false, success: false, error: { code: 'NOT_CONFIGURED', message: 'This server is not set up yet.' } });
+    }
+    return next();
+});
+
 app.use((req, res, next) => {
     console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`);
     next();
@@ -74,6 +84,17 @@ app.get('/health', async (req, res) => {
             database: 'disconnected',
             error: error.message
         });
+    }
+});
+
+// The app asks this once when it opens, to choose this server or the backup one.
+app.get('/api/ready', async (req, res) => {
+    try {
+        await pool.query('SELECT 1');
+        res.json({ ready: true });
+    } catch (error) {
+        console.error('Database not reachable:', error.message);
+        res.status(503).json({ ready: false });
     }
 });
 
@@ -122,7 +143,8 @@ app.use((err, req, res, next) => {
     });
 });
 
-app.listen(PORT, () => {
+// Vercel calls the app itself; everywhere else it listens on a port.
+if (!ON_VERCEL) app.listen(PORT, () => {
     console.log(`AttendEasy API Server running on http://localhost:${PORT}`);
     console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
     console.log(`Allowed origins: ${allowedOrigins.length ? allowedOrigins.join(', ') : 'all'}`);

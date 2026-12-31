@@ -11,7 +11,7 @@ const pool = new Pool({
     ssl: {
         rejectUnauthorized: false
     },
-    max: 20, // Maximum number of clients in the pool
+    max: process.env.VERCEL ? 5 : 20, // Vercel may run several copies, so each keeps few connections
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
 });
@@ -22,8 +22,8 @@ pool.on('connect', () => {
 });
 
 pool.on('error', (err) => {
-    console.error('❌ Unexpected error on idle client', err);
-    process.exit(-1);
+    // Neon closes idle connections when it sleeps. The pool drops them and opens new ones; no need to stop.
+    console.error('Idle database connection closed:', err.message);
 });
 
 // Helper function to execute queries
