@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 
 /** Footer credit; opens the portfolio in a new tab. */
 const MadeBy = ({ className }: { className?: string }) => (
-  <p className={cn("text-center text-xs text-muted-foreground print:hidden", className)}>
+  <div className={cn("text-center text-xs text-muted-foreground print:hidden", className)}>
     Made by{" "}
     <a
       href="https://meetdave.tech"
@@ -12,7 +12,8 @@ const MadeBy = ({ className }: { className?: string }) => (
     >
       Meet G. Dave
     </a>
-  </p>
+    <p>Under the guidance of <span className="font-semibold text-foreground">Prof. Parth D. Joshi</span></p>
+  </div>
 );
 
 export default MadeBy;
